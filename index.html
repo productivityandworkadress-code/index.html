@@ -133,7 +133,12 @@
   'use strict';
 
   /* ---------- Configuration ---------- */
-  var BAUD_RATE = 115200;       // Must match Serial.begin(...) on the ESP32
+  // ---- BLE settings, matching the VitalWeaves ESP32 firmware ----
+  var DEVICE_NAME = 'VitalWeaves';
+  var HR_SERVICE = '0000180d-0000-1000-8000-00805f9b34fb';       // standard Heart Rate service (0x180D)
+  var HR_CHAR = '00002a37-0000-1000-8000-00805f9b34fb';          // Heart Rate Measurement (0x2A37)
+  var VITALS_SERVICE = '12345678-1234-1234-1234-123456789abd';   // custom: SpO2 + temperature
+  var VITALS_CHAR = '12345678-1234-1234-1234-123456789abe';
   var MAX_ROWS = 20000;
 
   var METRICS = {
@@ -150,7 +155,7 @@
   /* ---------- State ---------- */
   var rows = [];            // {t, hr, spo2, temp} (values may be null)
   var paused = false, windowMs = 300000;
-  var port = null, reader = null, demoTimer = null, closing = false;
+  var device = null, demoTimer = null, closing = false, pendingHr = null, pendingTimer = null;
 
   /* ---------- DOM ---------- */
   var $ = function (id) { return document.getElementById(id); };
@@ -217,6 +222,10 @@
       var p = line.split(/[,;\s]+/).map(Number);
       if (p.length >= 3 && p.every(function (x) { return !isNaN(x); })) { o.hr = p[0]; o.spo2 = p[1]; o.temp = p[2]; }
     }
+    return toRow(o);
+  }
+
+  function toRow(o) {
     var row = { t: Date.now() }, any = false;
     KEYS.forEach(function (k) {
       var v = parseFloat(o[k]), r = METRICS[k].valid;
@@ -324,49 +333,85 @@
     ctx.lineWidth = 2; ctx.strokeStyle = css('--surface'); ctx.stroke();
   }
 
-  /* ---------- Web Serial connection ---------- */
+  /* ---------- Web Bluetooth connection ---------- */
   async function connect() {
-    if (!('serial' in navigator)) {
-      notice("Web Serial n'est pas supporté par ce navigateur. Utilise Chrome, Edge ou Opera sur ordinateur (HTTPS requis).");
+    if (!('bluetooth' in navigator)) {
+      notice("Web Bluetooth n'est pas supporté par ce navigateur. Utilise Chrome ou Edge (ordinateur ou Android), en HTTPS. Safari, Firefox et iOS ne sont pas compatibles.");
       return;
     }
     try {
-      stopDemo();
-      port = await navigator.serial.requestPort();
-      await port.open({ baudRate: BAUD_RATE });
-      closing = false; notice('');
-      setStatus(true, 'Connecté');
+      stopDemo(); notice('');
+      device = await navigator.bluetooth.requestDevice({
+        filters: [{ name: DEVICE_NAME }, { services: [VITALS_SERVICE] }],
+        optionalServices: [HR_SERVICE, VITALS_SERVICE]
+      });
+      closing = false;
+      device.addEventListener('gattserverdisconnected', onDropped);
+      setStatus(false, 'Connexion…');
+      var server = await device.gatt.connect();
+
+      // Sequential GATT calls: parallel ones often fail in Chrome
+      var hrSvc = await server.getPrimaryService(HR_SERVICE);
+      var hrCh = await hrSvc.getCharacteristic(HR_CHAR);
+      hrCh.addEventListener('characteristicvaluechanged', function (e) { onHeartRate(e.target.value); });
+      await hrCh.startNotifications();
+
+      var vSvc = await server.getPrimaryService(VITALS_SERVICE);
+      var vCh = await vSvc.getCharacteristic(VITALS_CHAR);
+      vCh.addEventListener('characteristicvaluechanged', function (e) { onVitals(e.target.value); });
+      await vCh.startNotifications();
+
+      setStatus(true, 'Connecté · ' + (device.name || DEVICE_NAME));
       $('connectBtn').textContent = 'Déconnecter';
       $('connectBtn').classList.add('connected');
-      readLoop();
     } catch (err) {
-      port = null;
+      if (device && device.gatt && device.gatt.connected) device.gatt.disconnect();
+      device = null; resetConnectUI();
       if (err && err.name !== 'NotFoundError') notice('Connexion impossible : ' + err.message);
     }
   }
 
-  async function readLoop() {
-    var decoder = new TextDecoderStream();
-    var closed = port.readable.pipeTo(decoder.writable).catch(function () {});
-    reader = decoder.readable.getReader();
-    var buf = '';
-    try {
-      while (true) {
-        var res = await reader.read();
-        if (res.done) break;
-        buf += res.value;
-        var lines = buf.split(/\r?\n/); buf = lines.pop();
-        lines.forEach(function (l) { push(parseLine(l)); });
-      }
-    } catch (e) { if (!closing) notice('Flux interrompu : ' + e.message); }
-    finally { try { reader.releaseLock(); } catch (e) {} await closed; await closePort(); }
+  // Heart Rate Measurement: [flags, bpm (8-bit, or 16-bit LE if flags bit0)]
+  // flags bit1 = contact detected, bit2 = contact supported. Firmware sends bpm 0 when invalid.
+  function onHeartRate(dv) {
+    var flags = dv.getUint8(0);
+    var bpm = (flags & 0x01) ? dv.getUint16(1, true) : dv.getUint8(1);
+    var supported = !!(flags & 0x04), detected = !!(flags & 0x02);
+    pendingHr = (bpm > 0 && (!supported || detected)) ? bpm : null;
+    // The firmware sends the vitals packet right after; wait for it to merge both into one row
+    clearTimeout(pendingTimer);
+    pendingTimer = setTimeout(function () { flushRow(null); }, 400);
   }
 
-  async function closePort() {
-    if (!port) return;
-    try { await port.close(); } catch (e) {}
-    port = null; reader = null;
+  // Vitals payload (4 bytes, LE): [flags][SpO2 %][temp int16 in 0.01 °C]
+  // flags: 0x01 HR valid, 0x02 SpO2 valid, 0x04 temp valid
+  function onVitals(dv) {
+    if (dv.byteLength < 4) return;
+    var f = dv.getUint8(0);
+    flushRow({
+      spo2: (f & 0x02) ? dv.getUint8(1) : null,
+      temp: (f & 0x04) ? dv.getInt16(2, true) / 100 : null
+    });
+  }
+
+  function flushRow(vitals) {
+    clearTimeout(pendingTimer);
+    var o = { hr: pendingHr, spo2: vitals ? vitals.spo2 : null, temp: vitals ? vitals.temp : null };
+    pendingHr = null;
+    var row = toRow(o);
+    if (row) {
+      push(row);
+      if (device) setStatus(true, 'Connecté · ' + (device.name || DEVICE_NAME));
+    } else if (device) {
+      setStatus(true, 'Connecté · en attente de signal (doigt sur le capteur)');
+    }
+  }
+
+  function onDropped() {
+    var wasUser = closing;
+    closing = false; device = null; pendingHr = null; clearTimeout(pendingTimer);
     resetConnectUI();
+    if (!wasUser) notice("Connexion Bluetooth perdue. Clique sur « Connecter l'ESP32 » pour reprendre.");
   }
 
   function resetConnectUI() {
@@ -375,9 +420,9 @@
     $('connectBtn').classList.remove('connected');
   }
 
-  async function disconnect() {
+  function disconnect() {
     closing = true;
-    if (reader) { try { await reader.cancel(); } catch (e) {} } else await closePort();
+    if (device && device.gatt.connected) device.gatt.disconnect(); else onDropped();
   }
 
   /* ---------- Demo mode ---------- */
@@ -389,7 +434,7 @@
     push({ t: Date.now(), hr: Math.round(sim.hr), spo2: Math.round(sim.spo2), temp: Math.round(sim.temp * 10) / 10 });
   }
   function startDemo() {
-    if (port) return;
+    if (device) return;
     demoTimer = setInterval(stepSim, 1000);
     $('demoBtn').setAttribute('aria-pressed', 'true');
     setStatus(true, 'Mode démo');
@@ -398,11 +443,11 @@
     if (!demoTimer) return;
     clearInterval(demoTimer); demoTimer = null;
     $('demoBtn').setAttribute('aria-pressed', 'false');
-    if (!port) resetConnectUI();
+    if (!device) resetConnectUI();
   }
 
   /* ---------- Controls ---------- */
-  $('connectBtn').addEventListener('click', function () { port ? disconnect() : connect(); });
+  $('connectBtn').addEventListener('click', function () { device ? disconnect() : connect(); });
   $('demoBtn').addEventListener('click', function () { demoTimer ? stopDemo() : startDemo(); });
   $('pauseBtn').addEventListener('click', function () {
     paused = !paused; this.setAttribute('aria-pressed', paused); this.textContent = paused ? 'Reprendre' : 'Pause';
@@ -426,9 +471,6 @@
     a.click(); URL.revokeObjectURL(a.href);
   });
 
-  if ('serial' in navigator) {
-    navigator.serial.addEventListener('disconnect', function () { closing = true; if (reader) reader.cancel().catch(function () {}); });
-  }
   window.addEventListener('resize', render);
   setInterval(function () { if (windowMs && rows.length && !paused) render(); }, 1000); // keep the time axis moving
   render();
