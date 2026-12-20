@@ -2,478 +2,267 @@
 <html lang="fr" data-theme="dark">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ESP32 Biometric</title>
-<script>
-  // Apply saved/system theme before paint to avoid a flash
-  (function () {
-    var t = null;
-    try { t = localStorage.getItem('theme'); } catch (e) {}
-    if (!t) t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-theme', t);
-  })();
-</script>
+<script>(function(){var t='sys';try{t=localStorage.getItem('vw_theme')||'sys'}catch(e){}
+document.documentElement.setAttribute('data-theme',t=='sys'?(matchMedia('(prefers-color-scheme:light)').matches?'light':'dark'):t)})()</script>
 <style>
-  :root {
-    --bg: #0b0f17; --bg-grad: radial-gradient(1200px 600px at 80% -10%, #16213a 0%, transparent 60%);
-    --surface: #121826; --surface-2: #182033; --border: #243049;
-    --text: #e8edf7; --muted: #8b97b1; --grid: rgba(139,151,177,.14);
-    --c-hr: #ff5d73; --c-spo2: #38bdf8; --c-temp: #fbbf24;
-    --ok: #34d399; --warn: #fbbf24; --alert: #f87171;
-    --shadow: 0 10px 30px rgba(0,0,0,.35);
-  }
-  [data-theme="light"] {
-    --bg: #f4f6fb; --bg-grad: radial-gradient(1200px 600px at 80% -10%, #e3ebff 0%, transparent 60%);
-    --surface: #ffffff; --surface-2: #f0f3fa; --border: #dde3f0;
-    --text: #141b2d; --muted: #66728c; --grid: rgba(20,27,45,.09);
-    --c-hr: #e11d48; --c-spo2: #0284c7; --c-temp: #d97706;
-    --ok: #059669; --warn: #d97706; --alert: #dc2626;
-    --shadow: 0 8px 24px rgba(30,45,90,.08);
-  }
-  * { box-sizing: border-box; margin: 0; }
-  body {
-    font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    background: var(--bg) var(--bg-grad) no-repeat; color: var(--text);
-    min-height: 100vh; padding: 28px 20px 48px; transition: background .25s, color .25s;
-  }
-  .wrap { max-width: 1180px; margin: 0 auto; }
-
-  header { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; margin-bottom: 24px; }
-  h1 { font-size: 1.45rem; font-weight: 700; letter-spacing: -.01em; }
-  h1 small { display: block; font-size: .8rem; font-weight: 500; color: var(--muted); margin-top: 3px; letter-spacing: 0; }
-  .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-
-  .status { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px;
-    background: var(--surface); border: 1px solid var(--border); font-size: .85rem; color: var(--muted); }
-  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--alert); }
-  .status.on .dot { background: var(--ok); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 25%, transparent); animation: pulse 1.8s infinite; }
-  .status.on { color: var(--text); }
-  @keyframes pulse { 50% { box-shadow: 0 0 0 7px transparent; } }
-
-  button, select {
-    font: inherit; font-size: .85rem; color: var(--text); background: var(--surface);
-    border: 1px solid var(--border); border-radius: 10px; padding: 9px 14px; cursor: pointer;
-    transition: background .15s, border-color .15s, transform .05s;
-  }
-  button:hover, select:hover { background: var(--surface-2); border-color: color-mix(in srgb, var(--muted) 50%, var(--border)); }
-  button:active { transform: translateY(1px); }
-  button:focus-visible, select:focus-visible { outline: 2px solid var(--c-spo2); outline-offset: 2px; }
-  button.primary { background: var(--c-spo2); border-color: var(--c-spo2); color: #04121c; font-weight: 600; }
-  button.primary:hover { filter: brightness(1.08); background: var(--c-spo2); }
-  button.primary.connected { background: transparent; color: var(--text); border-color: var(--border); font-weight: 500; }
-  button.icon { padding: 9px 11px; }
-  button[aria-pressed="true"] { border-color: var(--c-spo2); color: var(--c-spo2); }
-
-  .notice { display: none; margin-bottom: 18px; padding: 12px 16px; border-radius: 12px; font-size: .86rem;
-    background: color-mix(in srgb, var(--warn) 12%, var(--surface)); border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--border)); }
-  .notice.show { display: block; }
-
-  .grid { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); }
-  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 20px;
-    box-shadow: var(--shadow); transition: background .25s, border-color .25s; }
-  .card-top { display: flex; justify-content: space-between; align-items: flex-start; }
-  .label { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: .9rem; font-weight: 500; }
-  .label .ico { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; font-size: 1.05rem;
-    background: color-mix(in srgb, var(--accent) 16%, transparent); }
-  .badge { font-size: .72rem; font-weight: 600; padding: 4px 10px; border-radius: 999px; letter-spacing: .02em;
-    background: var(--surface-2); color: var(--muted); }
-  .badge.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
-  .badge.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); }
-  .badge.alert { color: var(--alert); background: color-mix(in srgb, var(--alert) 16%, transparent); }
-
-  .value { display: flex; align-items: baseline; gap: 8px; margin: 18px 0 4px; }
-  .value .num { font-size: 3rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
-  .value .unit { color: var(--muted); font-size: 1rem; font-weight: 500; }
-  .value .trend { margin-left: auto; font-size: .85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
-
-  canvas { width: 100%; height: 150px; display: block; margin-top: 10px; }
-
-  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
-  .stat span { display: block; font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
-  .stat b { font-size: 1.05rem; font-weight: 600; font-variant-numeric: tabular-nums; }
-
-  footer { margin-top: 22px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; font-size: .78rem; color: var(--muted); }
-
-  @media (max-width: 480px) { .grid { grid-template-columns: 1fr; } .value .num { font-size: 2.5rem; } }
-  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+:root{--bg:#000;--card:#1c1c1e;--card2:#2c2c2e;--tx:#f5f5f7;--mu:#8e8e93;--sep:rgba(84,84,88,.45);--hr:#ff453a;--spo2:#0a84ff;--temp:#ff9f0a;--ok:#30d158;--warn:#ff9f0a;--crit:#ff453a;--blur:rgba(0,0,0,.65)}
+[data-theme=light]{--bg:#f2f2f7;--card:#fff;--card2:#f2f2f7;--tx:#1c1c1e;--mu:#8e8e93;--sep:rgba(60,60,67,.2);--hr:#ff3b30;--spo2:#007aff;--temp:#ff9500;--ok:#34c759;--warn:#ff9500;--crit:#ff3b30;--blur:rgba(242,242,247,.72)}
+*{box-sizing:border-box;margin:0}
+body{font:15px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--tx);min-height:100vh;-webkit-font-smoothing:antialiased;padding-bottom:env(safe-area-inset-bottom)}
+header{position:sticky;top:0;z-index:10;background:var(--blur);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid var(--sep);padding:env(safe-area-inset-top) max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left))}
+.bar{max-width:1200px;margin:0 auto;height:56px;display:flex;align-items:center;gap:10px}
+h1{font-size:1.1rem;font-weight:600;letter-spacing:-.01em;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{display:flex;align-items:center;gap:7px;font-size:.8rem;color:var(--mu);white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--mu)}.on .dot{background:var(--ok)}.old .dot{background:var(--warn)}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--spo2);outline-offset:2px}
+.btn{min-height:44px;padding:0 18px;border-radius:22px;font-weight:600;background:var(--spo2);color:#fff}.btn.sec{background:var(--card2);color:var(--tx)}
+.icon{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:var(--spo2)}.icon:active,.btn:active{opacity:.6}
+svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+main{max-width:1200px;margin:0 auto;padding:16px max(16px,env(safe-area-inset-right)) 32px max(16px,env(safe-area-inset-left))}
+.banner{border-radius:16px;padding:12px 16px;margin-bottom:12px;display:flex;gap:12px;align-items:center;font-weight:500}
+#alert{background:var(--crit);color:#fff}#alert.mute{opacity:.75}#demoB{background:var(--card);color:var(--warn);border:1px solid var(--warn)}
+.banner span{flex:1}.banner button{min-height:36px;padding:0 14px;border-radius:18px;background:rgba(255,255,255,.25);font-weight:600}
+[hidden]{display:none!important}
+.tools{display:flex;gap:10px;align-items:center;margin-bottom:14px;flex-wrap:wrap}
+.seg{display:inline-flex;background:var(--card);border-radius:10px;padding:2px}.seg button{min-height:34px;padding:0 14px;border-radius:8px;font-size:.85rem;font-weight:500;color:var(--mu)}
+.seg button[aria-pressed=true],.seg button.sel{background:var(--card2);color:var(--tx);box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.tools .seg:first-child{flex:0 1 auto}.sp{flex:1}
+.grid{display:grid;gap:16px;grid-template-columns:1fr}
+.card{background:var(--card);border-radius:22px;padding:18px;display:grid;gap:12px;transition:box-shadow .2s}
+.card.c2{box-shadow:0 0 0 2px var(--crit)}
+.head{display:flex;align-items:center;gap:8px;font-weight:600;color:var(--c)}.head svg{width:20px;height:20px}.head .nm{color:var(--tx)}
+.badge{margin-left:auto;font-size:.72rem;font-weight:600;padding:3px 10px;border-radius:99px;color:var(--ok);background:color-mix(in srgb,var(--ok) 15%,transparent)}
+.b1{color:var(--warn);background:color-mix(in srgb,var(--warn) 16%,transparent)}.b2{color:var(--crit);background:color-mix(in srgb,var(--crit) 16%,transparent)}
+.val{display:flex;align-items:baseline;gap:6px;margin-top:8px}.num{font-size:3.2rem;font-weight:700;letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums}.u{color:var(--mu);font-weight:500}
+.stale .num{opacity:.35}.hint{font-size:.8rem;color:var(--mu);min-height:1.2em}
+canvas{width:100%;height:150px;display:block;touch-action:pan-y}
+.stats{font-size:.78rem;color:var(--mu);margin-top:4px;font-variant-numeric:tabular-nums}
+.empty{text-align:center;padding:48px 20px;background:var(--card);border-radius:22px}.empty h2{font-size:1.4rem;margin-bottom:8px}.empty p{color:var(--mu);max-width:420px;margin:0 auto 20px}
+.empty ul{list-style:none;color:var(--mu);font-size:.85rem;margin:20px auto 12px;max-width:420px;text-align:left;display:grid;gap:6px}.link{color:var(--spo2);min-height:44px}
+footer{max-width:1200px;margin:0 auto;padding:0 16px 24px;font-size:.75rem;color:var(--mu);text-align:center}
+#ov{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:20;opacity:0;pointer-events:none;transition:opacity .3s}#ov.open{opacity:1;pointer-events:auto}
+#sheet{position:fixed;z-index:30;background:var(--bg);left:0;right:0;bottom:0;max-height:90vh;overflow:auto;border-radius:22px 22px 0 0;transform:translateY(105%);transition:transform .3s;padding:0 max(16px,env(safe-area-inset-left)) calc(24px + env(safe-area-inset-bottom))}
+#sheet.open{transform:none}
+.sh{position:sticky;top:0;background:var(--bg);display:flex;align-items:center;justify-content:space-between;padding:12px 0;z-index:1}.sh h2{font-size:1.1rem}
+h3{font-size:.75rem;text-transform:uppercase;letter-spacing:.06em;color:var(--mu);margin:20px 12px 6px;font-weight:500}
+.grp{background:var(--card);border-radius:14px;overflow:hidden}.row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:6px 16px;border-top:1px solid var(--sep)}.row:first-child{border-top:0}
+.row>button{color:var(--spo2);min-height:44px}.row>button.dg{color:var(--crit)}
+input[type=number]{width:80px;min-height:36px;font:inherit;font-size:16px;text-align:right;background:var(--card2);color:var(--tx);border:1px solid transparent;border-radius:8px;padding:0 8px}
+input.bad{border-color:var(--crit)}select{font:inherit;font-size:16px;background:var(--card2);color:var(--tx);border:0;border-radius:8px;min-height:36px;padding:0 8px}
+.sw{appearance:none;-webkit-appearance:none;width:51px;height:31px;border-radius:16px;background:var(--card2);position:relative;transition:.2s;flex:none;cursor:pointer}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:.2s}.sw:checked{background:var(--ok)}.sw:checked::after{transform:translateX(20px)}
+.pair{display:flex;gap:6px}.sub{font-size:.8rem;color:var(--mu)}#hist{font-size:.8rem;color:var(--mu);padding:10px 16px;max-height:140px;overflow:auto}
+@media(min-width:720px){.card{grid-template-columns:230px 1fr;align-items:center}.card .meta{align-self:start}
+#sheet{left:auto;top:0;width:420px;max-height:none;border-radius:22px 0 0 22px;transform:translateX(105%)}}
+@media(min-width:1024px){.grid{grid-template-columns:repeat(3,1fr)}.card{grid-template-columns:1fr}}
+@media(max-width:420px){.num{font-size:2.8rem}.btn{padding:0 14px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <h1>ESP32 Biometric Monitor<small id="lastUpdate">Aucune donnée reçue</small></h1>
-    <div class="actions">
-      <div class="status" id="status" role="status"><span class="dot"></span><span id="statusText">Déconnecté</span></div>
-      <select id="range" aria-label="Fenêtre temporelle">
-        <option value="60000">1 min</option>
-        <option value="300000" selected>5 min</option>
-        <option value="900000">15 min</option>
-        <option value="0">Tout</option>
-      </select>
-      <button id="demoBtn" aria-pressed="false" title="Données simulées">Démo</button>
-      <button id="pauseBtn" aria-pressed="false">Pause</button>
-      <button id="csvBtn">Export CSV</button>
-      <button id="resetBtn">Effacer</button>
-      <button id="themeBtn" class="icon" aria-label="Changer de thème">🌓</button>
-      <button id="connectBtn" class="primary">Connecter l'ESP32</button>
-    </div>
-  </header>
-
-  <div class="notice" id="notice"></div>
-  <main class="grid" id="grid"></main>
-
-  <footer>
-    <span id="count">0 mesure</span>
-    <span>Outil informatif, non destiné à un usage médical.</span>
-  </footer>
-</div>
-
+<header><div class="bar">
+<h1>ESP32 Biometric</h1>
+<div class="pill" id="pill" role="status"><span class="dot"></span><span id="pt"></span></div>
+<button class="icon" id="gear" data-a="settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
+<button class="btn" id="cbtn"></button>
+</div></header>
+<main>
+<div class="banner" id="alert" role="alert" aria-live="assertive" hidden><span id="atx"></span><button id="ack" data-i="ack"></button></div>
+<div class="banner" id="demoB" hidden><span data-i="demoB"></span><button class="sec" id="demoOff" data-i="stop" style="background:var(--card2);color:var(--tx)"></button></div>
+<section class="empty" id="empty">
+<h2 data-i="onbT"></h2><p data-i="onbP"></p>
+<button class="btn" id="cbtn2" data-i="connect"></button>
+<ul><li data-i="tip1"></li><li data-i="tip2"></li><li data-i="tip3"></li></ul>
+<button class="link" id="tryDemo" data-i="tryDemo"></button>
+</section>
+<div id="live" hidden>
+<div class="tools"><div class="seg" id="rng">
+<button data-r="60000">1 min</button><button data-r="300000" class="sel">5 min</button><button data-r="900000">15 min</button><button data-r="0" data-i="all"></button></div>
+<span class="sp"></span><button class="btn sec" id="pause" aria-pressed="false"></button></div>
+<div class="grid" id="grid"></div></div>
+<div id="notice" class="banner" style="background:var(--card);color:var(--warn);margin-top:12px" hidden></div>
+</main>
+<footer data-i="disc"></footer>
+<div id="ov"></div>
+<aside id="sheet" role="dialog" aria-modal="true" aria-labelledby="sht">
+<div class="sh"><h2 id="sht" data-i="settings"></h2><button class="icon" id="done" data-i="done" style="width:auto;padding:0 8px;font-weight:600"></button></div>
+<h3 data-i="gen"></h3><div class="grp">
+<div class="row"><span data-i="lang"></span><select id="sLang"><option value="fr">Français</option><option value="en">English</option></select></div>
+<div class="row"><span data-i="theme"></span><select id="sTheme"><option value="sys" data-i="tSys"></option><option value="light" data-i="tLight"></option><option value="dark" data-i="tDark"></option></select></div></div>
+<h3 data-i="thr"></h3><div class="grp"><div class="row"><span data-i="preset"></span>
+<div class="seg" id="pre"><button data-p="rest" data-i="pRest"></button><button data-p="ex" data-i="pEx"></button><button data-p="custom" data-i="pCus"></button></div></div></div>
+<div id="thr"></div>
+<p class="sub" style="margin:8px 12px" data-i="thrNote"></p>
+<h3 data-i="alerts"></h3><div class="grp">
+<div class="row"><span data-i="aSound"></span><input type="checkbox" class="sw" id="sSound"></div>
+<div class="row"><span data-i="aVib"></span><input type="checkbox" class="sw" id="sVib"></div>
+<div class="row"><span data-i="aNotif"></span><input type="checkbox" class="sw" id="sNotif"></div>
+<div class="row"><span data-i="aDelay"></span><input type="number" id="sDelay" min="0" max="120"></div>
+<div class="row"><span data-i="aSnooze"></span><input type="number" id="sSnooze" min="1" max="60"></div>
+<div class="row"><button id="test" data-i="aTest"></button></div></div>
+<p class="sub" style="margin:8px 12px" data-i="aNote"></p>
+<h3 data-i="hist"></h3><div class="grp" id="hist"></div>
+<h3 data-i="data"></h3><div class="grp">
+<div class="row"><button id="csv" data-i="export"></button></div>
+<div class="row"><button class="dg" id="clr" data-i="clear"></button></div></div>
+<h3 data-i="diag"></h3><div class="grp">
+<div class="row"><span data-i="demo"></span><input type="checkbox" class="sw" id="sDemo"></div>
+<div class="row"><span class="sub" id="raw">—</span></div></div>
+</aside>
 <script>
-(function () {
-  'use strict';
-
-  /* ---------- Configuration ---------- */
-  // ---- BLE settings, matching the VitalWeaves ESP32 firmware ----
-  var DEVICE_NAME = 'VitalWeaves';
-  var HR_SERVICE = '0000180d-0000-1000-8000-00805f9b34fb';       // standard Heart Rate service (0x180D)
-  var HR_CHAR = '00002a37-0000-1000-8000-00805f9b34fb';          // Heart Rate Measurement (0x2A37)
-  var VITALS_SERVICE = '12345678-1234-1234-1234-123456789abd';   // custom: SpO2 + temperature
-  var VITALS_CHAR = '12345678-1234-1234-1234-123456789abe';
-  var MAX_ROWS = 20000;
-
-  var METRICS = {
-    hr:   { label: 'Heart Rate',  unit: 'BPM', icon: '❤️', color: '--c-hr',   dec: 0, valid: [20, 250],
-            status: function (v) { return (v < 50 || v > 120) ? 'alert' : (v < 60 || v > 100) ? 'warn' : 'ok'; } },
-    spo2: { label: 'SpO₂',        unit: '%',   icon: '🫁', color: '--c-spo2', dec: 0, valid: [50, 100],
-            status: function (v) { return v < 90 ? 'alert' : v < 95 ? 'warn' : 'ok'; } },
-    temp: { label: 'Temperature', unit: '°C',  icon: '🌡️', color: '--c-temp', dec: 1, valid: [25, 45],
-            status: function (v) { return (v < 35 || v > 38) ? 'alert' : (v < 36.1 || v > 37.5) ? 'warn' : 'ok'; } }
-  };
-  var KEYS = Object.keys(METRICS);
-  var STATUS_LABEL = { ok: 'Normal', warn: 'Attention', alert: 'Alerte' };
-
-  /* ---------- State ---------- */
-  var rows = [];            // {t, hr, spo2, temp} (values may be null)
-  var paused = false, windowMs = 300000;
-  var device = null, demoTimer = null, closing = false, pendingHr = null, pendingTimer = null;
-
-  /* ---------- DOM ---------- */
-  var $ = function (id) { return document.getElementById(id); };
-  var grid = $('grid'), els = {};
-
-  KEYS.forEach(function (k) {
-    var m = METRICS[k];
-    var card = document.createElement('section');
-    card.className = 'card';
-    card.style.setProperty('--accent', 'var(' + m.color + ')');
-    card.innerHTML =
-      '<div class="card-top">' +
-        '<div class="label"><span class="ico">' + m.icon + '</span>' + m.label + '</div>' +
-        '<span class="badge" data-badge>--</span>' +
-      '</div>' +
-      '<div class="value"><span class="num" data-num>--</span><span class="unit">' + m.unit + '</span>' +
-        '<span class="trend" data-trend></span></div>' +
-      '<canvas data-canvas aria-label="Graphique ' + m.label + '"></canvas>' +
-      '<div class="stats">' +
-        '<div class="stat"><span>Min</span><b data-min>--</b></div>' +
-        '<div class="stat"><span>Moy</span><b data-avg>--</b></div>' +
-        '<div class="stat"><span>Max</span><b data-max>--</b></div>' +
-      '</div>';
-    grid.appendChild(card);
-    els[k] = {
-      num: card.querySelector('[data-num]'), badge: card.querySelector('[data-badge]'),
-      trend: card.querySelector('[data-trend]'), canvas: card.querySelector('[data-canvas]'),
-      min: card.querySelector('[data-min]'), avg: card.querySelector('[data-avg]'), max: card.querySelector('[data-max]')
-    };
-  });
-
-  /* ---------- Helpers ---------- */
-  function fmt(v, d) { return (v == null || isNaN(v)) ? '--' : v.toFixed(d); }
-  function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
-  function series(k) {
-    var from = windowMs ? Date.now() - windowMs : 0, out = [];
-    for (var i = 0; i < rows.length; i++) if (rows[i][k] != null && rows[i].t >= from) out.push(rows[i]);
-    return out;
-  }
-  function setStatus(on, text) {
-    $('status').classList.toggle('on', on);
-    $('statusText').textContent = text;
-  }
-  function notice(msg) { var n = $('notice'); n.textContent = msg || ''; n.classList.toggle('show', !!msg); }
-
-  /* ---------- Data ingestion ---------- */
-  function parseLine(line) {
-    line = line.trim();
-    if (!line) return null;
-    var o = {};
-    if (line[0] === '{') {                       // JSON: {"hr":72,"spo2":98,"temp":36.6}
-      try {
-        var j = JSON.parse(line);
-        o.hr = j.hr != null ? j.hr : (j.bpm != null ? j.bpm : j.heartRate);
-        o.spo2 = j.spo2 != null ? j.spo2 : j.SpO2;
-        o.temp = j.temp != null ? j.temp : (j.temperature != null ? j.temperature : j.tempC);
-      } catch (e) { return null; }
-    } else if (/[a-z]/i.test(line)) {            // Labeled: "HR: 72, SpO2: 98, Temp: 36.6"
-      var m;
-      if ((m = line.match(/(?:hr|bpm|heart)[^\d-]*(-?\d+(?:\.\d+)?)/i))) o.hr = m[1];
-      if ((m = line.match(/spo2?[^\d-]*(-?\d+(?:\.\d+)?)/i))) o.spo2 = m[1];
-      if ((m = line.match(/temp[^\d-]*(-?\d+(?:\.\d+)?)/i))) o.temp = m[1];
-    } else {                                     // CSV: "72,98,36.6"
-      var p = line.split(/[,;\s]+/).map(Number);
-      if (p.length >= 3 && p.every(function (x) { return !isNaN(x); })) { o.hr = p[0]; o.spo2 = p[1]; o.temp = p[2]; }
-    }
-    return toRow(o);
-  }
-
-  function toRow(o) {
-    var row = { t: Date.now() }, any = false;
-    KEYS.forEach(function (k) {
-      var v = parseFloat(o[k]), r = METRICS[k].valid;
-      row[k] = (!isNaN(v) && v >= r[0] && v <= r[1]) ? v : null;   // drop sensor glitches
-      if (row[k] != null) any = true;
-    });
-    return any ? row : null;
-  }
-
-  function push(row) {
-    if (paused || !row) return;
-    rows.push(row);
-    if (rows.length > MAX_ROWS) rows.splice(0, rows.length - MAX_ROWS);
-    render();
-  }
-
-  /* ---------- Rendering ---------- */
-  var rafPending = false;
-  function render() {
-    if (rafPending) return;
-    rafPending = true;
-    requestAnimationFrame(function () { rafPending = false; paint(); });
-  }
-
-  function paint() {
-    KEYS.forEach(function (k) {
-      var m = METRICS[k], e = els[k], s = series(k), vals = s.map(function (r) { return r[k]; });
-      if (!vals.length) {
-        e.num.textContent = '--'; e.badge.textContent = '--'; e.badge.className = 'badge';
-        e.trend.textContent = ''; e.min.textContent = e.avg.textContent = e.max.textContent = '--';
-      } else {
-        var last = vals[vals.length - 1], st = m.status(last);
-        var sum = vals.reduce(function (a, b) { return a + b; }, 0);
-        e.num.textContent = fmt(last, m.dec);
-        e.badge.textContent = STATUS_LABEL[st]; e.badge.className = 'badge ' + st;
-        e.min.textContent = fmt(Math.min.apply(null, vals), m.dec);
-        e.max.textContent = fmt(Math.max.apply(null, vals), m.dec);
-        e.avg.textContent = fmt(sum / vals.length, m.dec);
-        var prev = vals.slice(-11, -1);
-        if (prev.length) {
-          var d = last - prev.reduce(function (a, b) { return a + b; }, 0) / prev.length;
-          var thr = Math.pow(10, -m.dec) / 2;
-          e.trend.textContent = Math.abs(d) < thr ? '→ stable' : (d > 0 ? '↑ +' : '↓ ') + d.toFixed(m.dec);
-        } else e.trend.textContent = '';
-      }
-      drawChart(e.canvas, s, k);
-    });
-    $('count').textContent = rows.length + ' mesure' + (rows.length > 1 ? 's' : '');
-    if (rows.length) $('lastUpdate').textContent = 'Dernière mesure : ' + new Date(rows[rows.length - 1].t).toLocaleTimeString();
-  }
-
-  function drawChart(canvas, data, k) {
-    var dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
-    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
-    }
-    var ctx = canvas.getContext('2d');
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    var color = css(METRICS[k].color), muted = css('--muted'), grid = css('--grid');
-    ctx.font = '11px system-ui, sans-serif';
-
-    if (data.length < 2) {
-      ctx.fillStyle = muted; ctx.textAlign = 'center';
-      ctx.fillText('En attente de données…', w / 2, h / 2);
-      return;
-    }
-    var vals = data.map(function (r) { return r[k]; });
-    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
-    var pad = (hi - lo) * 0.2 || (METRICS[k].dec ? 0.3 : 2);
-    lo -= pad; hi += pad;
-    var L = 38, R = 6, T = 8, B = 18, cw = w - L - R, ch = h - T - B;
-    var t0 = windowMs ? Date.now() - windowMs : data[0].t, t1 = windowMs ? Date.now() : data[data.length - 1].t;
-    if (t1 === t0) t1 = t0 + 1;
-    var X = function (t) { return L + (t - t0) / (t1 - t0) * cw; };
-    var Y = function (v) { return T + (1 - (v - lo) / (hi - lo)) * ch; };
-
-    // grid + y labels
-    ctx.strokeStyle = grid; ctx.lineWidth = 1; ctx.fillStyle = muted; ctx.textAlign = 'right';
-    for (var i = 0; i <= 3; i++) {
-      var y = T + ch * i / 3, v = hi - (hi - lo) * i / 3;
-      ctx.beginPath(); ctx.moveTo(L, Math.round(y) + .5); ctx.lineTo(w - R, Math.round(y) + .5); ctx.stroke();
-      ctx.fillText(v.toFixed(METRICS[k].dec), L - 6, y + 4);
-    }
-    // x labels
-    ctx.textAlign = 'left'; ctx.fillText(new Date(t0).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }), L, h - 4);
-    ctx.textAlign = 'right'; ctx.fillText(new Date(t1).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }), w - R, h - 4);
-
-    // area
-    var g = ctx.createLinearGradient(0, T, 0, T + ch);
-    g.addColorStop(0, color + '55'); g.addColorStop(1, color + '00');
-    ctx.beginPath();
-    data.forEach(function (r, i) { var x = X(r.t), y = Y(r[k]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
-    ctx.lineTo(X(data[data.length - 1].t), T + ch); ctx.lineTo(X(data[0].t), T + ch); ctx.closePath();
-    ctx.fillStyle = g; ctx.fill();
-
-    // line
-    ctx.beginPath(); ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.strokeStyle = color;
-    data.forEach(function (r, i) { var x = X(r.t), y = Y(r[k]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
-    ctx.stroke();
-
-    // last point
-    var lp = data[data.length - 1];
-    ctx.beginPath(); ctx.arc(X(lp.t), Y(lp[k]), 4, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
-    ctx.lineWidth = 2; ctx.strokeStyle = css('--surface'); ctx.stroke();
-  }
-
-  /* ---------- Web Bluetooth connection ---------- */
-  async function connect() {
-    if (!('bluetooth' in navigator)) {
-      notice("Web Bluetooth n'est pas supporté par ce navigateur. Utilise Chrome ou Edge (ordinateur ou Android), en HTTPS. Safari, Firefox et iOS ne sont pas compatibles.");
-      return;
-    }
-    try {
-      stopDemo(); notice('');
-      device = await navigator.bluetooth.requestDevice({
-        filters: [{ name: DEVICE_NAME }, { services: [VITALS_SERVICE] }],
-        optionalServices: [HR_SERVICE, VITALS_SERVICE]
-      });
-      closing = false;
-      device.addEventListener('gattserverdisconnected', onDropped);
-      setStatus(false, 'Connexion…');
-      var server = await device.gatt.connect();
-
-      // Sequential GATT calls: parallel ones often fail in Chrome
-      var hrSvc = await server.getPrimaryService(HR_SERVICE);
-      var hrCh = await hrSvc.getCharacteristic(HR_CHAR);
-      hrCh.addEventListener('characteristicvaluechanged', function (e) { onHeartRate(e.target.value); });
-      await hrCh.startNotifications();
-
-      var vSvc = await server.getPrimaryService(VITALS_SERVICE);
-      var vCh = await vSvc.getCharacteristic(VITALS_CHAR);
-      vCh.addEventListener('characteristicvaluechanged', function (e) { onVitals(e.target.value); });
-      await vCh.startNotifications();
-
-      setStatus(true, 'Connecté · ' + (device.name || DEVICE_NAME));
-      $('connectBtn').textContent = 'Déconnecter';
-      $('connectBtn').classList.add('connected');
-    } catch (err) {
-      if (device && device.gatt && device.gatt.connected) device.gatt.disconnect();
-      device = null; resetConnectUI();
-      if (err && err.name !== 'NotFoundError') notice('Connexion impossible : ' + err.message);
-    }
-  }
-
-  // Heart Rate Measurement: [flags, bpm (8-bit, or 16-bit LE if flags bit0)]
-  // flags bit1 = contact detected, bit2 = contact supported. Firmware sends bpm 0 when invalid.
-  function onHeartRate(dv) {
-    var flags = dv.getUint8(0);
-    var bpm = (flags & 0x01) ? dv.getUint16(1, true) : dv.getUint8(1);
-    var supported = !!(flags & 0x04), detected = !!(flags & 0x02);
-    pendingHr = (bpm > 0 && (!supported || detected)) ? bpm : null;
-    // The firmware sends the vitals packet right after; wait for it to merge both into one row
-    clearTimeout(pendingTimer);
-    pendingTimer = setTimeout(function () { flushRow(null); }, 400);
-  }
-
-  // Vitals payload (4 bytes, LE): [flags][SpO2 %][temp int16 in 0.01 °C]
-  // flags: 0x01 HR valid, 0x02 SpO2 valid, 0x04 temp valid
-  function onVitals(dv) {
-    if (dv.byteLength < 4) return;
-    var f = dv.getUint8(0);
-    flushRow({
-      spo2: (f & 0x02) ? dv.getUint8(1) : null,
-      temp: (f & 0x04) ? dv.getInt16(2, true) / 100 : null
-    });
-  }
-
-  function flushRow(vitals) {
-    clearTimeout(pendingTimer);
-    var o = { hr: pendingHr, spo2: vitals ? vitals.spo2 : null, temp: vitals ? vitals.temp : null };
-    pendingHr = null;
-    var row = toRow(o);
-    if (row) {
-      push(row);
-      if (device) setStatus(true, 'Connecté · ' + (device.name || DEVICE_NAME));
-    } else if (device) {
-      setStatus(true, 'Connecté · en attente de signal (doigt sur le capteur)');
-    }
-  }
-
-  function onDropped() {
-    var wasUser = closing;
-    closing = false; device = null; pendingHr = null; clearTimeout(pendingTimer);
-    resetConnectUI();
-    if (!wasUser) notice("Connexion Bluetooth perdue. Clique sur « Connecter l'ESP32 » pour reprendre.");
-  }
-
-  function resetConnectUI() {
-    setStatus(false, 'Déconnecté');
-    $('connectBtn').textContent = "Connecter l'ESP32";
-    $('connectBtn').classList.remove('connected');
-  }
-
-  function disconnect() {
-    closing = true;
-    if (device && device.gatt.connected) device.gatt.disconnect(); else onDropped();
-  }
-
-  /* ---------- Demo mode ---------- */
-  var sim = { hr: 72, spo2: 98, temp: 36.6 };
-  function stepSim() {
-    sim.hr = Math.min(130, Math.max(48, sim.hr + (Math.random() - .5) * 6));
-    sim.spo2 = Math.min(100, Math.max(90, sim.spo2 + (Math.random() - .5) * 0.8));
-    sim.temp = Math.min(38.2, Math.max(35.8, sim.temp + (Math.random() - .5) * 0.08));
-    push({ t: Date.now(), hr: Math.round(sim.hr), spo2: Math.round(sim.spo2), temp: Math.round(sim.temp * 10) / 10 });
-  }
-  function startDemo() {
-    if (device) return;
-    demoTimer = setInterval(stepSim, 1000);
-    $('demoBtn').setAttribute('aria-pressed', 'true');
-    setStatus(true, 'Mode démo');
-  }
-  function stopDemo() {
-    if (!demoTimer) return;
-    clearInterval(demoTimer); demoTimer = null;
-    $('demoBtn').setAttribute('aria-pressed', 'false');
-    if (!device) resetConnectUI();
-  }
-
-  /* ---------- Controls ---------- */
-  $('connectBtn').addEventListener('click', function () { device ? disconnect() : connect(); });
-  $('demoBtn').addEventListener('click', function () { demoTimer ? stopDemo() : startDemo(); });
-  $('pauseBtn').addEventListener('click', function () {
-    paused = !paused; this.setAttribute('aria-pressed', paused); this.textContent = paused ? 'Reprendre' : 'Pause';
-  });
-  $('range').addEventListener('change', function () { windowMs = parseInt(this.value, 10); render(); });
-  $('resetBtn').addEventListener('click', function () { rows = []; $('lastUpdate').textContent = 'Aucune donnée reçue'; render(); });
-  $('themeBtn').addEventListener('click', function () {
-    var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-theme', next);
-    try { localStorage.setItem('theme', next); } catch (e) {}
-    render();
-  });
-  $('csvBtn').addEventListener('click', function () {
-    if (!rows.length) return;
-    var csv = 'timestamp,heart_rate_bpm,spo2_percent,temperature_c\n' + rows.map(function (r) {
-      return [new Date(r.t).toISOString(), r.hr, r.spo2, r.temp].map(function (v) { return v == null ? '' : v; }).join(',');
-    }).join('\n');
-    var a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-    a.download = 'esp32-biometric-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.csv';
-    a.click(); URL.revokeObjectURL(a.href);
-  });
-
-  window.addEventListener('resize', render);
-  setInterval(function () { if (windowMs && rows.length && !paused) render(); }, 1000); // keep the time axis moving
-  render();
+(function(){'use strict';
+var $=function(i){return document.getElementById(i)};
+var ST=function(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){}};
+/* ---- BLE (CODE_COMPLET.ino: CSV "HR,SpO2,Temp") ---- */
+var DEVICE_NAME='ESP32-BIOMETRIC',SERVICE_UUID='12345678-1234-1234-1234-123456789abc',CHAR_UUID='12345678-1234-1234-1234-123456789abd';
+/* ---- i18n ---- */
+var T={fr:{settings:'Réglages',done:'OK',connect:"Connecter l'ESP32",disconnect:'Déconnecter',connecting:'Connexion…',connected:'Connecté',disconnected:'Déconnecté',demo:'Mode démo',demoB:'Données simulées — ce ne sont pas des mesures réelles.',stop:'Arrêter',
+onbT:'Surveillance biométrique',onbP:"Connecte ton ESP32 en Bluetooth pour voir la fréquence cardiaque, la SpO₂ et la température en direct.",tip1:'Allume l’ESP32 et rapproche-le.',tip2:'Ferme les autres applis connectées à l’ESP32 (un seul client BLE).',tip3:'Utilise Chrome ou Edge (Android / ordinateur).',tryDemo:'Essayer avec des données simulées',
+all:'Tout',pause:'Pause',resume:'Reprendre',m_hr:'Fréquence cardiaque',m_spo2:'SpO₂',m_temp:'Température',ok:'Normal',w:'Attention',c:'Critique',min:'Min',avg:'Moy',max:'Max',wait:'En attente de données…',
+nof:'Place ton doigt sur le capteur.',not:'Pas de mesure de température.',ago:'Dernière mesure il y a {n} s',ack:'Mettre en veille',silenced:'En veille',
+alertMsg:'{m} critique : {v}',lostMsg:'Plus de données reçues depuis 10 s',lost:'Connexion perdue. Clique sur « Connecter » pour reprendre.',nobt:"Web Bluetooth n'est pas supporté. Utilise Chrome ou Edge (HTTPS). Safari, Firefox et iOS ne sont pas compatibles (sur iPhone : navigateur Bluefy).",fail:'Connexion impossible',
+gen:'Général',lang:'Langue',theme:'Thème',tSys:'Système',tLight:'Clair',tDark:'Sombre',thr:'Seuils de sécurité',preset:'Profil',pRest:'Repos',pEx:'Effort',pCus:'Perso',
+tw:'Attention hors de',tc:'Critique hors de',thrNote:'Les seuils par défaut sont génériques et non médicaux. Ajuste-les selon tes besoins.',
+alerts:'Alertes',aSound:'Son',aVib:'Vibration',aNotif:'Notification',aDelay:'Délai avant alerte (s)',aSnooze:'Mise en veille (min)',aTest:"Tester l'alerte",
+aNote:"Les alertes ne fonctionnent que si cette page reste ouverte et l'écran actif. Le son demande une première interaction. Vibration : Android uniquement.",hist:'Historique des alertes',none:'Aucune alerte',data:'Données',export:'Exporter en CSV',clear:'Effacer les données',confirm:'Effacer toutes les mesures ?',diag:'Diagnostic',
+disc:'Outil informatif, non destiné à un usage médical.'},
+en:{settings:'Settings',done:'Done',connect:'Connect ESP32',disconnect:'Disconnect',connecting:'Connecting…',connected:'Connected',disconnected:'Disconnected',demo:'Demo mode',demoB:'Simulated data — not real measurements.',stop:'Stop',
+onbT:'Biometric monitoring',onbP:'Connect your ESP32 over Bluetooth to see heart rate, SpO₂ and temperature live.',tip1:'Power on the ESP32 and keep it close.',tip2:'Close other apps connected to the ESP32 (one BLE client only).',tip3:'Use Chrome or Edge (Android / desktop).',tryDemo:'Try with simulated data',
+all:'All',pause:'Pause',resume:'Resume',m_hr:'Heart Rate',m_spo2:'SpO₂',m_temp:'Temperature',ok:'Normal',w:'Warning',c:'Critical',min:'Min',avg:'Avg',max:'Max',wait:'Waiting for data…',
+nof:'Place your finger on the sensor.',not:'No temperature reading.',ago:'Last reading {n}s ago',ack:'Silence',silenced:'Silenced',
+alertMsg:'{m} critical: {v}',lostMsg:'No data received for 10 s',lost:'Connection lost. Tap Connect to resume.',nobt:'Web Bluetooth is not supported. Use Chrome or Edge (HTTPS). Safari, Firefox and iOS are not compatible (on iPhone: Bluefy browser).',fail:'Connection failed',
+gen:'General',lang:'Language',theme:'Theme',tSys:'System',tLight:'Light',tDark:'Dark',thr:'Safety thresholds',preset:'Profile',pRest:'Resting',pEx:'Exercise',pCus:'Custom',
+tw:'Warning outside',tc:'Critical outside',thrNote:'Default thresholds are generic, not medical. Adjust them to your needs.',
+alerts:'Alerts',aSound:'Sound',aVib:'Vibration',aNotif:'Notification',aDelay:'Delay before alert (s)',aSnooze:'Silence duration (min)',aTest:'Test alert',
+aNote:'Alerts only work while this page stays open with the screen on. Sound needs a first interaction. Vibration: Android only.',hist:'Alert history',none:'No alerts',data:'Data',export:'Export CSV',clear:'Clear data',confirm:'Delete all readings?',diag:'Diagnostics',
+disc:'Informational tool, not for medical use.'}};
+var M={hr:{c:'--hr',u:'BPM',d:0,v:[20,250],span:20,ic:'M12 20s-7-4.4-9-9c-1-3 .8-6 4-6 2 0 3.5 1.2 5 2.8 1.5-1.6 3-2.8 5-2.8 3.2 0 5 3 4 6-2 4.600-9 9-9 9z'},
+spo2:{c:'--spo2',u:'%',d:0,v:[50,100],span:6,ic:'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.500 6-11 6-11z'},
+temp:{c:'--temp',u:'°C',d:1,v:[15,45],span:1.5,ic:'M10 14.500V5a2 2 0 0 1 4 0v9.500a4 4 0 1 1-4 0z'}};
+var K=Object.keys(M),PRE={rest:{hr:[60,100,50,120],spo2:[95,100,90,100],temp:[36.1,37.5,35,38]},ex:{hr:[60,170,45,190],spo2:[95,100,90,100],temp:[36.1,37.5,35,38]}};
+/* ---- settings ---- */
+var S={lang:(navigator.language||'fr').slice(0,2)=='fr'?'fr':'en',theme:'sys',preset:'rest',thr:JSON.parse(JSON.stringify(PRE.rest)),sound:true,vib:true,notif:false,delay:5,snooze:5};
+try{var sv=JSON.parse(ST('vw_set')||'null');if(sv)for(var q in sv)S[q]=sv[q]}catch(e){}
+function save(){ST('vw_set',JSON.stringify(S));ST('vw_theme',S.theme)}
+var t=function(k,p){var s=(T[S.lang]||T.en)[k]||k;if(p)for(var i in p)s=s.replace('{'+i+'}',p[i]);return s};
+/* ---- state ---- */
+var rows=[],LV={},A={},hist=[],device=null,demoT=null,closing=false,lastPkt=0,lost=false,frozen=false,frozenAt=0,rng=300000,snoozeUntil=0,lastBeep=0,hov={},actx=null;
+K.forEach(function(k){A[k]={st:0,cand:null,ct:0};hov[k]=null});
+var now=function(){return frozen?frozenAt:Date.now()};
+var fmt=function(v,d){return v==null?'--':v.toFixed(d)};
+var css=function(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()};
+var live=function(){return !!(device||demoT)};
+/* ---- build cards ---- */
+var E={};
+K.forEach(function(k){var m=M[k],c=document.createElement('section');c.className='card';c.style.setProperty('--c','var('+m.c+')');
+c.innerHTML='<div class="meta"><div class="head"><svg viewBox="0 0 24 24"><path d="'+m.ic+'"/></svg><span class="nm" data-i="m_'+k+'"></span><span class="badge"></span></div><div class="val"><span class="num">--</span><span class="u">'+m.u+'</span></div><div class="hint"></div></div><div class="plot"><canvas></canvas><div class="stats"></div></div>';
+$('grid').appendChild(c);E[k]={c:c,n:c.querySelector('.num'),b:c.querySelector('.badge'),h:c.querySelector('.hint'),cv:c.querySelector('canvas'),s:c.querySelector('.stats')};
+var cv=E[k].cv,mv=function(e){hov[k]=e.clientX-cv.getBoundingClientRect().left;draw(k)},lv=function(){hov[k]=null;draw(k)};
+cv.addEventListener('pointermove',mv);cv.addEventListener('pointerdown',mv);cv.addEventListener('pointerleave',lv);cv.addEventListener('pointerup',lv);});
+/* ---- threshold form ---- */
+function buildThr(){var h='';K.forEach(function(k){h+='<h3 data-i="m_'+k+'"></h3><div class="grp">';[['tw',0],['tc',2]].forEach(function(r){h+='<div class="row"><span data-i="'+r[0]+'"></span><div class="pair">';[0,1].forEach(function(j){h+='<input type="number" step="'+(M[k].d?.1:1)+'" data-k="'+k+'" data-j="'+(r[1]+j)+'" aria-label="'+(j?'max':'min')+'">'})
+h+='</div></div>'});h+='</div>'});$('thr').innerHTML=h}
+function fillThr(){document.querySelectorAll('#thr input').forEach(function(i){i.value=S.thr[i.dataset.k][i.dataset.j];i.classList.remove('bad')});
+document.querySelectorAll('#pre button').forEach(function(b){b.classList.toggle('sel',b.dataset.p==S.preset)})}
+function i18n(){document.documentElement.lang=S.lang;document.querySelectorAll('[data-i]').forEach(function(e){e.textContent=t(e.dataset.i)});
+document.querySelectorAll('[data-a]').forEach(function(e){e.setAttribute('aria-label',t(e.dataset.a))});paint();bar();renderHist()}
+/* ---- engine ---- */
+function ev(k,v){var a=S.thr[k];return v<a[2]||v>a[3]?2:(v<a[0]||v>a[1]?1:0)}
+function track(k,v,n){var a=A[k],c=ev(k,v);if(c===a.st){a.cand=null;return}
+if(a.cand!==c){a.cand=c;a.ct=n;return}
+if(n-a.ct>=(c>a.st?S.delay*1000:5000)){a.st=c;a.cand=null;if(c==2){var m=t('alertMsg',{m:t('m_'+k),v:fmt(v,M[k].d)+' '+M[k].u});addHist(m);fire(m)}}}
+function addHist(m){hist.unshift({t:Date.now(),m:m});hist.length=Math.min(hist.length,30);renderHist()}
+function renderHist(){$('hist').innerHTML=hist.length?hist.map(function(h){return '<div>'+new Date(h.t).toLocaleTimeString()+' — '+h.m+'</div>'}).join(''):t('none')}
+function beep(){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();if(actx.state=='suspended')actx.resume();[0,.3].forEach(function(d){var o=actx.createOscillator(),g=actx.createGain();o.frequency.value=880;g.gain.value=.15;o.connect(g);g.connect(actx.destination);o.start(actx.currentTime+d);o.stop(actx.currentTime+d+.2)})}catch(e){}}
+function fire(msg){var n=Date.now();lastBeep=n;if(n<snoozeUntil)return;if(S.sound)beep();if(S.vib&&navigator.vibrate)navigator.vibrate([200,100,200,100,400]);
+if(S.notif&&window.Notification&&Notification.permission=='granted')try{new Notification('ESP32 Biometric',{body:msg,tag:'vw'})}catch(e){}}
+function crits(){return K.filter(function(k){return A[k].st==2})}
+/* ---- ingest ---- */
+function toRow(o){var r={t:Date.now()},any=false;K.forEach(function(k){var v=parseFloat(o[k]),g=M[k].v;r[k]=(!isNaN(v)&&v>=g[0]&&v<=g[1])?v:null;if(r[k]!=null)any=true});return r}
+function parse(line){var p=line.trim().split(/[,;\s]+/).map(Number);return p.length>=3&&p.every(function(x){return !isNaN(x)})?toRow({hr:p[0],spo2:p[1],temp:p[2]}):null}
+function ingest(r){lastPkt=r.t;lost=false;var any=false;K.forEach(function(k){if(r[k]!=null){any=true;LV[k]={v:r[k],t:r.t};track(k,r[k],r.t)}});if(any){rows.push(r);if(rows.length>20000)rows.splice(0,rows.length-20000)}paint();bar()}
+/* ---- render ---- */
+function ser(k){var f=rng?now()-rng:0;return rows.filter(function(r){return r[k]!=null&&r.t>=f&&r.t<=now()})}
+function pill(){var p=$('pill'),n=Date.now(),old=live()&&lastPkt&&n-lastPkt>3000;p.className='pill '+(live()?(old?'old':'on'):'');
+$('pt').textContent=!live()?(device===0?t('connecting'):t('disconnected')):old?t('ago',{n:Math.round((n-lastPkt)/1000)}):(demoT?t('demo'):t('connected'));
+$('cbtn').textContent=device?t('disconnect'):t('connect');$('cbtn').className='btn'+(device?' sec':'');$('pause').textContent=t(frozen?'resume':'pause');
+var show=rows.length||live();$('empty').hidden=!!show;$('live').hidden=!show;$('demoB').hidden=!demoT;$('sDemo').checked=!!demoT}
+function paint(){pill();if(frozen)return;var n=Date.now(),stale=live()&&lastPkt&&n-lastPkt>3000;
+K.forEach(function(k){var m=M[k],e=E[k],l=LV[k],s=ser(k),vs=s.map(function(r){return r[k]}),st=A[k].st;
+e.c.classList.toggle('stale',!!stale);e.c.classList.toggle('c2',st==2);
+e.n.textContent=l?fmt(l.v,m.d):'--';e.b.textContent=l?(['ok','w','c'].map(t)[st]):'';e.b.className='badge b'+st+(l?'':' ');e.b.hidden=!l;
+e.h.textContent=live()&&(!l||n-l.t>5000)?t(k=='temp'?'not':'nof'):'';
+e.s.textContent=vs.length?t('min')+' '+fmt(Math.min.apply(null,vs),m.d)+' · '+t('avg')+' '+fmt(vs.reduce(function(a,b){return a+b},0)/vs.length,m.d)+' · '+t('max')+' '+fmt(Math.max.apply(null,vs),m.d):'';
+e.cv.setAttribute('aria-label',t('m_'+k)+' '+(l?fmt(l.v,m.d)+' '+m.u:'--'));draw(k)});
+var ca=crits();document.title=ca.length?'⚠ '+ca.map(function(k){return fmt(LV[k].v,M[k].d)}).join(' / ')+' · ESP32':'ESP32 Biometric'}
+function bar(){var ca=crits(),b=$('alert');if(ca.length||lost){b.hidden=false;b.classList.toggle('mute',Date.now()<snoozeUntil);
+$('atx').textContent=(lost?t('lostMsg')+(ca.length?' · ':''):'')+ca.map(function(k){return t('m_'+k)+' '+fmt(LV[k].v,M[k].d)+' '+M[k].u}).join(' · ')+(Date.now()<snoozeUntil?' ('+t('silenced')+')':'');$('ack').hidden=Date.now()<snoozeUntil}else b.hidden=true}
+function draw(k){var c=E[k].cv,m=M[k],d=ser(k),dpr=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;if(!w)return;
+if(c.width!=Math.round(w*dpr)||c.height!=Math.round(h*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr)}
+var x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,w,h);var col=css(m.c),mu=css('--mu'),sep=css('--sep');x.font='11px -apple-system,system-ui,sans-serif';
+if(d.length<2){x.fillStyle=mu;x.textAlign='center';x.fillText(t('wait'),w/2,h/2);return}
+var vs=d.map(function(r){return r[k]}),lo=Math.min.apply(null,vs),hi=Math.max.apply(null,vs),sp=Math.max(hi-lo,m.span),mid=(hi+lo)/2;lo=mid-sp*.6;hi=mid+sp*.6;
+var L=34,R=4,T0=8,B=18,cw=w-L-R,ch=h-T0-B,t1=rng?now():d[d.length-1].t,t0=rng?t1-rng:d[0].t;if(t1<=t0)t1=t0+1;
+var X=function(tt){return L+(tt-t0)/(t1-t0)*cw},Y=function(v){return T0+(1-(v-lo)/(hi-lo))*ch};
+x.strokeStyle=sep;x.fillStyle=mu;x.lineWidth=1;x.textAlign='right';
+for(var i=0;i<=3;i++){var y=Math.round(T0+ch*i/3)+.5;x.beginPath();x.moveTo(L,y);x.lineTo(w-R,y);x.stroke();x.fillText((hi-(hi-lo)*i/3).toFixed(m.d),L-5,y+4)}
+x.setLineDash([4,4]);x.strokeStyle=css('--warn');x.globalAlpha=.7;[0,1].forEach(function(j){var v=S.thr[k][j];if(v>lo&&v<hi){x.beginPath();x.moveTo(L,Y(v));x.lineTo(w-R,Y(v));x.stroke()}});x.setLineDash([]);x.globalAlpha=1;
+x.textAlign='left';x.fillStyle=mu;x.fillText(new Date(t0).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),L,h-4);x.textAlign='right';x.fillText(new Date(t1).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),w-R,h-4);
+var seg=[],cur=[];d.forEach(function(r,i){if(i&&r.t-d[i-1].t>4000){seg.push(cur);cur=[]}cur.push(r)});seg.push(cur);
+seg.forEach(function(sg){var g=x.createLinearGradient(0,T0,0,T0+ch);g.addColorStop(0,col+'40');g.addColorStop(1,col+'00');
+x.beginPath();sg.forEach(function(r,i){i?x.lineTo(X(r.t),Y(r[k])):x.moveTo(X(r.t),Y(r[k]))});x.lineWidth=2.2;x.lineJoin='round';x.strokeStyle=col;x.stroke();
+if(sg.length>1){x.lineTo(X(sg[sg.length-1].t),T0+ch);x.lineTo(X(sg[0].t),T0+ch);x.closePath();x.fillStyle=g;x.fill()}else{x.beginPath();x.arc(X(sg[0].t),Y(sg[0][k]),2.5,0,7);x.fillStyle=col;x.fill()}});
+var p=hov[k]!=null?d.reduce(function(a,r){return Math.abs(X(r.t)-hov[k])<Math.abs(X(a.t)-hov[k])?r:a}):d[d.length-1];
+x.beginPath();x.arc(X(p.t),Y(p[k]),4.5,0,7);x.fillStyle=col;x.fill();x.lineWidth=2;x.strokeStyle=css('--card');x.stroke();
+if(hov[k]!=null){x.strokeStyle=mu;x.lineWidth=1;x.beginPath();x.moveTo(X(p.t),T0);x.lineTo(X(p.t),T0+ch);x.stroke();
+var s=fmt(p[k],m.d)+' '+m.u+' · '+new Date(p.t).toLocaleTimeString(),tw=x.measureText(s).width+14,bx=Math.min(Math.max(X(p.t)-tw/2,L),w-R-tw);
+x.fillStyle=css('--card2');x.fillRect(bx,T0,tw,20);x.fillStyle=css('--tx');x.textAlign='left';x.fillText(s,bx+7,T0+14)}}
+/* ---- BLE ---- */
+async function connect(){if(!('bluetooth' in navigator)){notice(t('nobt'));return}var picked=false;
+try{stopDemo();notice('');device=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[SERVICE_UUID]});picked=true;closing=false;
+device.addEventListener('gattserverdisconnected',dropped);var sv=await device.gatt.connect(),sc=await sv.getPrimaryService(SERVICE_UUID),ch=await sc.getCharacteristic(CHAR_UUID);
+ch.addEventListener('characteristicvaluechanged',function(e){var tx=new TextDecoder().decode(e.target.value).trim();$('raw').textContent=tx;var r=parse(tx);if(r)ingest(r);else{lastPkt=Date.now();paint()}});
+await ch.startNotifications();lastPkt=Date.now();pill()}
+catch(err){if(device&&device.gatt&&device.gatt.connected)device.gatt.disconnect();device=null;pill();if(picked||err.name!='NotFoundError')notice(t('fail')+' ('+err.name+') : '+err.message)}}
+function dropped(){var u=closing;closing=false;device=null;pill();if(!u)notice(t('lost'))}
+function notice(m){var n=$('notice');n.textContent=m;n.hidden=!m}
+/* ---- demo ---- */
+var sim={hr:72,spo2:98,temp:36.6};
+function startDemo(){if(device||demoT)return;demoT=setInterval(function(){sim.hr=Math.min(135,Math.max(48,sim.hr+(Math.random()-.5)*7));sim.spo2=Math.min(100,Math.max(88,sim.spo2+(Math.random()-.5)));sim.temp=Math.min(38.3,Math.max(35.8,sim.temp+(Math.random()-.5)*.1));
+ingest({t:Date.now(),hr:Math.round(sim.hr),spo2:Math.round(sim.spo2),temp:Math.round(sim.temp*10)/10})},1000);pill()}
+function stopDemo(){if(!demoT)return;clearInterval(demoT);demoT=null;pill()}
+/* ---- UI events ---- */
+function sheet(o){$('sheet').classList.toggle('open',o);$('ov').classList.toggle('open',o);if(o)$('done').focus();else $('gear').focus()}
+function onCbtn(){if(!actx)try{actx=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}device?(closing=true,device.gatt.connected?device.gatt.disconnect():dropped()):connect()}
+$('cbtn').onclick=$('cbtn2').onclick=onCbtn;$('gear').onclick=function(){sheet(true)};$('done').onclick=$('ov').onclick=function(){sheet(false)};
+document.addEventListener('keydown',function(e){if(e.key=='Escape')sheet(false)});
+$('tryDemo').onclick=startDemo;$('demoOff').onclick=stopDemo;$('sDemo').onchange=function(){this.checked?startDemo():stopDemo()};
+$('ack').onclick=function(){snoozeUntil=Date.now()+S.snooze*60000;bar()};
+$('pause').onclick=function(){frozen=!frozen;if(frozen)frozenAt=Date.now();this.setAttribute('aria-pressed',frozen);paint()};
+$('rng').onclick=function(e){var b=e.target.closest('button');if(!b)return;rng=+b.dataset.r;this.querySelectorAll('button').forEach(function(x){x.classList.toggle('sel',x===b)});paint()};
+$('sLang').onchange=function(){S.lang=this.value;save();i18n()};
+$('sTheme').onchange=function(){S.theme=this.value;save();document.documentElement.setAttribute('data-theme',S.theme=='sys'?(matchMedia('(prefers-color-scheme:light)').matches?'light':'dark'):S.theme);paint()};
+$('pre').onclick=function(e){var b=e.target.closest('button');if(!b)return;if(b.dataset.p!='custom')S.thr=JSON.parse(JSON.stringify(PRE[b.dataset.p]));S.preset=b.dataset.p;save();fillThr();paint()};
+$('thr').onchange=function(e){var i=e.target,k=i.dataset.k,a=S.thr[k].slice();a[i.dataset.j]=parseFloat(i.value);
+if(a.some(isNaN)||!(a[2]<=a[0]&&a[0]<a[1]&&a[1]<=a[3])){i.classList.add('bad');return}
+S.thr[k]=a;S.preset=['rest','ex'].filter(function(p){return JSON.stringify(PRE[p])==JSON.stringify(S.thr)})[0]||'custom';save();fillThr();paint()};
+['sSound:sound','sVib:vib'].forEach(function(p){var a=p.split(':');$(a[0]).onchange=function(){S[a[1]]=this.checked;save();if(this.checked&&a[1]=='sound')beep()}});
+$('sNotif').onchange=function(){var c=this;S.notif=c.checked;save();if(c.checked&&window.Notification&&Notification.permission!='granted')Notification.requestPermission().then(function(p){if(p!='granted'){S.notif=c.checked=false;save()}})};
+$('sDelay').onchange=function(){S.delay=Math.max(0,Math.min(120,+this.value||0));this.value=S.delay;save()};
+$('sSnooze').onchange=function(){S.snooze=Math.max(1,Math.min(60,+this.value||5));this.value=S.snooze;save()};
+$('test').onclick=function(){snoozeUntil=0;var m=t('alertMsg',{m:t('m_hr'),v:'999'});addHist(m);fire(m)};
+$('clr').onclick=function(){if(confirm(t('confirm'))){rows=[];LV={};K.forEach(function(k){A[k]={st:0,cand:null,ct:0}});paint();bar()}};
+$('csv').onclick=function(){if(!rows.length)return;var s='timestamp,heart_rate_bpm,spo2_percent,temperature_c\n'+rows.map(function(r){return [new Date(r.t).toISOString(),r.hr,r.spo2,r.temp].map(function(v){return v==null?'':v}).join(',')}).join('\n'),a=document.createElement('a');
+a.href=URL.createObjectURL(new Blob([s],{type:'text/csv'}));a.download='esp32-biometric-'+new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')+'.csv';a.click();URL.revokeObjectURL(a.href)};
+/* ---- tick: stale / lost / repeat ---- */
+setInterval(function(){var n=Date.now();if(live()&&lastPkt&&n-lastPkt>10000&&!lost){lost=true;addHist(t('lostMsg'));fire(t('lostMsg'))}
+var ca=crits();if(ca.length&&n-lastBeep>15000)fire(ca.map(function(k){return t('m_'+k)}).join(', '));paint();bar()},1000);
+window.addEventListener('resize',function(){K.forEach(draw)});
+buildThr();fillThr();$('sLang').value=S.lang;$('sTheme').value=S.theme;$('sSound').checked=S.sound;$('sVib').checked=S.vib;$('sNotif').checked=S.notif&&window.Notification&&Notification.permission=='granted';$('sDelay').value=S.delay;$('sSnooze').value=S.snooze;
+i18n();
 })();
 </script>
 </body>
