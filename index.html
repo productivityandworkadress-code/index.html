@@ -1,488 +1,438 @@
 <!DOCTYPE html>
-<html lang="fr">
-
+<html lang="fr" data-theme="dark">
 <head>
-
 <meta charset="UTF-8">
-
-<meta name="viewport"
-content="width=device-width, initial-scale=1.0">
-
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ESP32 Biometric</title>
-
-
+<script>
+  // Apply saved/system theme before paint to avoid a flash
+  (function () {
+    var t = null;
+    try { t = localStorage.getItem('theme'); } catch (e) {}
+    if (!t) t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', t);
+  })();
+</script>
 <style>
+  :root {
+    --bg: #0b0f17; --bg-grad: radial-gradient(1200px 600px at 80% -10%, #16213a 0%, transparent 60%);
+    --surface: #121826; --surface-2: #182033; --border: #243049;
+    --text: #e8edf7; --muted: #8b97b1; --grid: rgba(139,151,177,.14);
+    --c-hr: #ff5d73; --c-spo2: #38bdf8; --c-temp: #fbbf24;
+    --ok: #34d399; --warn: #fbbf24; --alert: #f87171;
+    --shadow: 0 10px 30px rgba(0,0,0,.35);
+  }
+  [data-theme="light"] {
+    --bg: #f4f6fb; --bg-grad: radial-gradient(1200px 600px at 80% -10%, #e3ebff 0%, transparent 60%);
+    --surface: #ffffff; --surface-2: #f0f3fa; --border: #dde3f0;
+    --text: #141b2d; --muted: #66728c; --grid: rgba(20,27,45,.09);
+    --c-hr: #e11d48; --c-spo2: #0284c7; --c-temp: #d97706;
+    --ok: #059669; --warn: #d97706; --alert: #dc2626;
+    --shadow: 0 8px 24px rgba(30,45,90,.08);
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg) var(--bg-grad) no-repeat; color: var(--text);
+    min-height: 100vh; padding: 28px 20px 48px; transition: background .25s, color .25s;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; }
 
-body {
+  header { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; margin-bottom: 24px; }
+  h1 { font-size: 1.45rem; font-weight: 700; letter-spacing: -.01em; }
+  h1 small { display: block; font-size: .8rem; font-weight: 500; color: var(--muted); margin-top: 3px; letter-spacing: 0; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 
-    font-family: Arial, sans-serif;
+  .status { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px;
+    background: var(--surface); border: 1px solid var(--border); font-size: .85rem; color: var(--muted); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--alert); }
+  .status.on .dot { background: var(--ok); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 25%, transparent); animation: pulse 1.8s infinite; }
+  .status.on { color: var(--text); }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 7px transparent; } }
 
-    background: #f2f2f2;
+  button, select {
+    font: inherit; font-size: .85rem; color: var(--text); background: var(--surface);
+    border: 1px solid var(--border); border-radius: 10px; padding: 9px 14px; cursor: pointer;
+    transition: background .15s, border-color .15s, transform .05s;
+  }
+  button:hover, select:hover { background: var(--surface-2); border-color: color-mix(in srgb, var(--muted) 50%, var(--border)); }
+  button:active { transform: translateY(1px); }
+  button:focus-visible, select:focus-visible { outline: 2px solid var(--c-spo2); outline-offset: 2px; }
+  button.primary { background: var(--c-spo2); border-color: var(--c-spo2); color: #04121c; font-weight: 600; }
+  button.primary:hover { filter: brightness(1.08); background: var(--c-spo2); }
+  button.primary.connected { background: transparent; color: var(--text); border-color: var(--border); font-weight: 500; }
+  button.icon { padding: 9px 11px; }
+  button[aria-pressed="true"] { border-color: var(--c-spo2); color: var(--c-spo2); }
 
-    text-align: center;
+  .notice { display: none; margin-bottom: 18px; padding: 12px 16px; border-radius: 12px; font-size: .86rem;
+    background: color-mix(in srgb, var(--warn) 12%, var(--surface)); border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--border)); }
+  .notice.show { display: block; }
 
-    padding: 30px;
-}
+  .grid { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 20px;
+    box-shadow: var(--shadow); transition: background .25s, border-color .25s; }
+  .card-top { display: flex; justify-content: space-between; align-items: flex-start; }
+  .label { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: .9rem; font-weight: 500; }
+  .label .ico { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; font-size: 1.05rem;
+    background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .badge { font-size: .72rem; font-weight: 600; padding: 4px 10px; border-radius: 999px; letter-spacing: .02em;
+    background: var(--surface-2); color: var(--muted); }
+  .badge.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+  .badge.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); }
+  .badge.alert { color: var(--alert); background: color-mix(in srgb, var(--alert) 16%, transparent); }
 
+  .value { display: flex; align-items: baseline; gap: 8px; margin: 18px 0 4px; }
+  .value .num { font-size: 3rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+  .value .unit { color: var(--muted); font-size: 1rem; font-weight: 500; }
+  .value .trend { margin-left: auto; font-size: .85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 
-h1 {
+  canvas { width: 100%; height: 150px; display: block; margin-top: 10px; }
 
-    margin-bottom: 30px;
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+  .stat span { display: block; font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .stat b { font-size: 1.05rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 
-}
+  footer { margin-top: 22px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; font-size: .78rem; color: var(--muted); }
 
-
-button {
-
-    padding: 15px 30px;
-
-    font-size: 18px;
-
-    border: none;
-
-    border-radius: 10px;
-
-    cursor: pointer;
-
-}
-
-
-button:hover {
-
-    opacity: 0.8;
-
-}
-
-
-#status {
-
-    margin: 20px;
-
-    font-weight: bold;
-
-}
-
-
-.cards {
-
-    display: flex;
-
-    justify-content: center;
-
-    gap: 20px;
-
-    flex-wrap: wrap;
-
-}
-
-
-.card {
-
-    background: white;
-
-    width: 180px;
-
-    padding: 30px;
-
-    border-radius: 15px;
-
-    box-shadow: 0 4px 10px rgba(0,0,0,0.1);
-
-}
-
-
-.value {
-
-    font-size: 40px;
-
-    font-weight: bold;
-
-}
-
-
-.unit {
-
-    color: gray;
-
-}
-
+  @media (max-width: 480px) { .grid { grid-template-columns: 1fr; } .value .num { font-size: 2.5rem; } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
-
 </head>
-
-
 <body>
+<div class="wrap">
+  <header>
+    <h1>ESP32 Biometric Monitor<small id="lastUpdate">Aucune donnée reçue</small></h1>
+    <div class="actions">
+      <div class="status" id="status" role="status"><span class="dot"></span><span id="statusText">Déconnecté</span></div>
+      <select id="range" aria-label="Fenêtre temporelle">
+        <option value="60000">1 min</option>
+        <option value="300000" selected>5 min</option>
+        <option value="900000">15 min</option>
+        <option value="0">Tout</option>
+      </select>
+      <button id="demoBtn" aria-pressed="false" title="Données simulées">Démo</button>
+      <button id="pauseBtn" aria-pressed="false">Pause</button>
+      <button id="csvBtn">Export CSV</button>
+      <button id="resetBtn">Effacer</button>
+      <button id="themeBtn" class="icon" aria-label="Changer de thème">🌓</button>
+      <button id="connectBtn" class="primary">Connecter l'ESP32</button>
+    </div>
+  </header>
 
+  <div class="notice" id="notice"></div>
+  <main class="grid" id="grid"></main>
 
-<h1>
-ESP32 Biometric Monitor
-</h1>
-
-
-<div id="status">
-
-🔴 Déconnecté
-
+  <footer>
+    <span id="count">0 mesure</span>
+    <span>Outil informatif, non destiné à un usage médical.</span>
+  </footer>
 </div>
-
-
-<button onclick="connectBLE()">
-
-Connecter l'ESP32
-
-</button>
-
-
-<br><br>
-
-
-<div class="cards">
-
-
-<div class="card">
-
-<h2>❤️</h2>
-
-<h3>Heart Rate</h3>
-
-<div
-id="heartRate"
-class="value">
-
---
-
-</div>
-
-<div class="unit">
-
-BPM
-
-</div>
-
-</div>
-
-
-<div class="card">
-
-<h2>🫁</h2>
-
-<h3>SpO₂</h3>
-
-<div
-id="spo2"
-class="value">
-
---
-
-</div>
-
-<div class="unit">
-
-%
-
-</div>
-
-</div>
-
-
-<div class="card">
-
-<h2>🌡️</h2>
-
-<h3>Temperature</h3>
-
-<div
-id="temperature"
-class="value">
-
---
-
-</div>
-
-<div class="unit">
-
-°C
-
-</div>
-
-</div>
-
-
-</div>
-
 
 <script>
+(function () {
+  'use strict';
 
+  /* ---------- Configuration ---------- */
+  var BAUD_RATE = 115200;       // Must match Serial.begin(...) on the ESP32
+  var MAX_ROWS = 20000;
 
-// =====================================================
-// UUID BLE
-// =====================================================
+  var METRICS = {
+    hr:   { label: 'Heart Rate',  unit: 'BPM', icon: '❤️', color: '--c-hr',   dec: 0, valid: [20, 250],
+            status: function (v) { return (v < 50 || v > 120) ? 'alert' : (v < 60 || v > 100) ? 'warn' : 'ok'; } },
+    spo2: { label: 'SpO₂',        unit: '%',   icon: '🫁', color: '--c-spo2', dec: 0, valid: [50, 100],
+            status: function (v) { return v < 90 ? 'alert' : v < 95 ? 'warn' : 'ok'; } },
+    temp: { label: 'Temperature', unit: '°C',  icon: '🌡️', color: '--c-temp', dec: 1, valid: [25, 45],
+            status: function (v) { return (v < 35 || v > 38) ? 'alert' : (v < 36.1 || v > 37.5) ? 'warn' : 'ok'; } }
+  };
+  var KEYS = Object.keys(METRICS);
+  var STATUS_LABEL = { ok: 'Normal', warn: 'Attention', alert: 'Alerte' };
 
-const SERVICE_UUID =
-"12345678-1234-1234-1234-123456789abc";
+  /* ---------- State ---------- */
+  var rows = [];            // {t, hr, spo2, temp} (values may be null)
+  var paused = false, windowMs = 300000;
+  var port = null, reader = null, demoTimer = null, closing = false;
 
+  /* ---------- DOM ---------- */
+  var $ = function (id) { return document.getElementById(id); };
+  var grid = $('grid'), els = {};
 
-const CHARACTERISTIC_UUID =
-"12345678-1234-1234-1234-123456789abd";
+  KEYS.forEach(function (k) {
+    var m = METRICS[k];
+    var card = document.createElement('section');
+    card.className = 'card';
+    card.style.setProperty('--accent', 'var(' + m.color + ')');
+    card.innerHTML =
+      '<div class="card-top">' +
+        '<div class="label"><span class="ico">' + m.icon + '</span>' + m.label + '</div>' +
+        '<span class="badge" data-badge>--</span>' +
+      '</div>' +
+      '<div class="value"><span class="num" data-num>--</span><span class="unit">' + m.unit + '</span>' +
+        '<span class="trend" data-trend></span></div>' +
+      '<canvas data-canvas aria-label="Graphique ' + m.label + '"></canvas>' +
+      '<div class="stats">' +
+        '<div class="stat"><span>Min</span><b data-min>--</b></div>' +
+        '<div class="stat"><span>Moy</span><b data-avg>--</b></div>' +
+        '<div class="stat"><span>Max</span><b data-max>--</b></div>' +
+      '</div>';
+    grid.appendChild(card);
+    els[k] = {
+      num: card.querySelector('[data-num]'), badge: card.querySelector('[data-badge]'),
+      trend: card.querySelector('[data-trend]'), canvas: card.querySelector('[data-canvas]'),
+      min: card.querySelector('[data-min]'), avg: card.querySelector('[data-avg]'), max: card.querySelector('[data-max]')
+    };
+  });
 
+  /* ---------- Helpers ---------- */
+  function fmt(v, d) { return (v == null || isNaN(v)) ? '--' : v.toFixed(d); }
+  function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+  function series(k) {
+    var from = windowMs ? Date.now() - windowMs : 0, out = [];
+    for (var i = 0; i < rows.length; i++) if (rows[i][k] != null && rows[i].t >= from) out.push(rows[i]);
+    return out;
+  }
+  function setStatus(on, text) {
+    $('status').classList.toggle('on', on);
+    $('statusText').textContent = text;
+  }
+  function notice(msg) { var n = $('notice'); n.textContent = msg || ''; n.classList.toggle('show', !!msg); }
 
-let device = null;
+  /* ---------- Data ingestion ---------- */
+  function parseLine(line) {
+    line = line.trim();
+    if (!line) return null;
+    var o = {};
+    if (line[0] === '{') {                       // JSON: {"hr":72,"spo2":98,"temp":36.6}
+      try {
+        var j = JSON.parse(line);
+        o.hr = j.hr != null ? j.hr : (j.bpm != null ? j.bpm : j.heartRate);
+        o.spo2 = j.spo2 != null ? j.spo2 : j.SpO2;
+        o.temp = j.temp != null ? j.temp : (j.temperature != null ? j.temperature : j.tempC);
+      } catch (e) { return null; }
+    } else if (/[a-z]/i.test(line)) {            // Labeled: "HR: 72, SpO2: 98, Temp: 36.6"
+      var m;
+      if ((m = line.match(/(?:hr|bpm|heart)[^\d-]*(-?\d+(?:\.\d+)?)/i))) o.hr = m[1];
+      if ((m = line.match(/spo2?[^\d-]*(-?\d+(?:\.\d+)?)/i))) o.spo2 = m[1];
+      if ((m = line.match(/temp[^\d-]*(-?\d+(?:\.\d+)?)/i))) o.temp = m[1];
+    } else {                                     // CSV: "72,98,36.6"
+      var p = line.split(/[,;\s]+/).map(Number);
+      if (p.length >= 3 && p.every(function (x) { return !isNaN(x); })) { o.hr = p[0]; o.spo2 = p[1]; o.temp = p[2]; }
+    }
+    var row = { t: Date.now() }, any = false;
+    KEYS.forEach(function (k) {
+      var v = parseFloat(o[k]), r = METRICS[k].valid;
+      row[k] = (!isNaN(v) && v >= r[0] && v <= r[1]) ? v : null;   // drop sensor glitches
+      if (row[k] != null) any = true;
+    });
+    return any ? row : null;
+  }
 
-let characteristic = null;
+  function push(row) {
+    if (paused || !row) return;
+    rows.push(row);
+    if (rows.length > MAX_ROWS) rows.splice(0, rows.length - MAX_ROWS);
+    render();
+  }
 
+  /* ---------- Rendering ---------- */
+  var rafPending = false;
+  function render() {
+    if (rafPending) return;
+    rafPending = true;
+    requestAnimationFrame(function () { rafPending = false; paint(); });
+  }
 
-// =====================================================
-// CONNEXION BLE
-// =====================================================
+  function paint() {
+    KEYS.forEach(function (k) {
+      var m = METRICS[k], e = els[k], s = series(k), vals = s.map(function (r) { return r[k]; });
+      if (!vals.length) {
+        e.num.textContent = '--'; e.badge.textContent = '--'; e.badge.className = 'badge';
+        e.trend.textContent = ''; e.min.textContent = e.avg.textContent = e.max.textContent = '--';
+      } else {
+        var last = vals[vals.length - 1], st = m.status(last);
+        var sum = vals.reduce(function (a, b) { return a + b; }, 0);
+        e.num.textContent = fmt(last, m.dec);
+        e.badge.textContent = STATUS_LABEL[st]; e.badge.className = 'badge ' + st;
+        e.min.textContent = fmt(Math.min.apply(null, vals), m.dec);
+        e.max.textContent = fmt(Math.max.apply(null, vals), m.dec);
+        e.avg.textContent = fmt(sum / vals.length, m.dec);
+        var prev = vals.slice(-11, -1);
+        if (prev.length) {
+          var d = last - prev.reduce(function (a, b) { return a + b; }, 0) / prev.length;
+          var thr = Math.pow(10, -m.dec) / 2;
+          e.trend.textContent = Math.abs(d) < thr ? '→ stable' : (d > 0 ? '↑ +' : '↓ ') + d.toFixed(m.dec);
+        } else e.trend.textContent = '';
+      }
+      drawChart(e.canvas, s, k);
+    });
+    $('count').textContent = rows.length + ' mesure' + (rows.length > 1 ? 's' : '');
+    if (rows.length) $('lastUpdate').textContent = 'Dernière mesure : ' + new Date(rows[rows.length - 1].t).toLocaleTimeString();
+  }
 
-async function connectBLE() {
+  function drawChart(canvas, data, k) {
+    var dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    }
+    var ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    var color = css(METRICS[k].color), muted = css('--muted'), grid = css('--grid');
+    ctx.font = '11px system-ui, sans-serif';
 
+    if (data.length < 2) {
+      ctx.fillStyle = muted; ctx.textAlign = 'center';
+      ctx.fillText('En attente de données…', w / 2, h / 2);
+      return;
+    }
+    var vals = data.map(function (r) { return r[k]; });
+    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+    var pad = (hi - lo) * 0.2 || (METRICS[k].dec ? 0.3 : 2);
+    lo -= pad; hi += pad;
+    var L = 38, R = 6, T = 8, B = 18, cw = w - L - R, ch = h - T - B;
+    var t0 = windowMs ? Date.now() - windowMs : data[0].t, t1 = windowMs ? Date.now() : data[data.length - 1].t;
+    if (t1 === t0) t1 = t0 + 1;
+    var X = function (t) { return L + (t - t0) / (t1 - t0) * cw; };
+    var Y = function (v) { return T + (1 - (v - lo) / (hi - lo)) * ch; };
+
+    // grid + y labels
+    ctx.strokeStyle = grid; ctx.lineWidth = 1; ctx.fillStyle = muted; ctx.textAlign = 'right';
+    for (var i = 0; i <= 3; i++) {
+      var y = T + ch * i / 3, v = hi - (hi - lo) * i / 3;
+      ctx.beginPath(); ctx.moveTo(L, Math.round(y) + .5); ctx.lineTo(w - R, Math.round(y) + .5); ctx.stroke();
+      ctx.fillText(v.toFixed(METRICS[k].dec), L - 6, y + 4);
+    }
+    // x labels
+    ctx.textAlign = 'left'; ctx.fillText(new Date(t0).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }), L, h - 4);
+    ctx.textAlign = 'right'; ctx.fillText(new Date(t1).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }), w - R, h - 4);
+
+    // area
+    var g = ctx.createLinearGradient(0, T, 0, T + ch);
+    g.addColorStop(0, color + '55'); g.addColorStop(1, color + '00');
+    ctx.beginPath();
+    data.forEach(function (r, i) { var x = X(r.t), y = Y(r[k]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.lineTo(X(data[data.length - 1].t), T + ch); ctx.lineTo(X(data[0].t), T + ch); ctx.closePath();
+    ctx.fillStyle = g; ctx.fill();
+
+    // line
+    ctx.beginPath(); ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.strokeStyle = color;
+    data.forEach(function (r, i) { var x = X(r.t), y = Y(r[k]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.stroke();
+
+    // last point
+    var lp = data[data.length - 1];
+    ctx.beginPath(); ctx.arc(X(lp.t), Y(lp[k]), 4, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = css('--surface'); ctx.stroke();
+  }
+
+  /* ---------- Web Serial connection ---------- */
+  async function connect() {
+    if (!('serial' in navigator)) {
+      notice("Web Serial n'est pas supporté par ce navigateur. Utilise Chrome, Edge ou Opera sur ordinateur (HTTPS requis).");
+      return;
+    }
     try {
-
-        document.getElementById("status").innerText =
-            "🔎 Recherche de l'ESP32...";
-
-
-        // Recherche de l'ESP32
-
-        device =
-            await navigator.bluetooth.requestDevice({
-
-                filters: [
-                    {
-                        name: "ESP32-BIOMETRIC"
-                    }
-                ],
-
-                optionalServices: [
-                    SERVICE_UUID
-                ]
-
-            });
-
-
-        // Gestion de la déconnexion
-
-        device.addEventListener(
-            "gattserverdisconnected",
-            onDisconnected
-        );
-
-
-        document.getElementById("status").innerText =
-            "🔵 Connexion à l'ESP32...";
-
-
-        // Connexion GATT
-
-        const server =
-            await device.gatt.connect();
-
-
-        console.log("GATT connecté");
-
-
-        // Recherche du service
-
-        const service =
-            await server.getPrimaryService(
-                SERVICE_UUID
-            );
-
-
-        console.log("Service trouvé");
-
-
-        // Recherche de la caractéristique
-
-        characteristic =
-            await service.getCharacteristic(
-                CHARACTERISTIC_UUID
-            );
-
-
-        console.log("Characteristic trouvée");
-
-
-        // Activation des notifications
-
-        await characteristic.startNotifications();
-
-
-        characteristic.addEventListener(
-
-            "characteristicvaluechanged",
-
-            handleData
-
-        );
-
-
-        document.getElementById("status").innerText =
-            "🟢 ESP32 connecté";
-
-
-        console.log(
-            "Notifications BLE activées"
-        );
-
-
+      stopDemo();
+      port = await navigator.serial.requestPort();
+      await port.open({ baudRate: BAUD_RATE });
+      closing = false; notice('');
+      setStatus(true, 'Connecté');
+      $('connectBtn').textContent = 'Déconnecter';
+      $('connectBtn').classList.add('connected');
+      readLoop();
+    } catch (err) {
+      port = null;
+      if (err && err.name !== 'NotFoundError') notice('Connexion impossible : ' + err.message);
     }
+  }
 
+  async function readLoop() {
+    var decoder = new TextDecoderStream();
+    var closed = port.readable.pipeTo(decoder.writable).catch(function () {});
+    reader = decoder.readable.getReader();
+    var buf = '';
+    try {
+      while (true) {
+        var res = await reader.read();
+        if (res.done) break;
+        buf += res.value;
+        var lines = buf.split(/\r?\n/); buf = lines.pop();
+        lines.forEach(function (l) { push(parseLine(l)); });
+      }
+    } catch (e) { if (!closing) notice('Flux interrompu : ' + e.message); }
+    finally { try { reader.releaseLock(); } catch (e) {} await closed; await closePort(); }
+  }
 
-    catch(error) {
+  async function closePort() {
+    if (!port) return;
+    try { await port.close(); } catch (e) {}
+    port = null; reader = null;
+    resetConnectUI();
+  }
 
-        console.error(
-            "Erreur BLE :",
-            error
-        );
+  function resetConnectUI() {
+    setStatus(false, 'Déconnecté');
+    $('connectBtn').textContent = "Connecter l'ESP32";
+    $('connectBtn').classList.remove('connected');
+  }
 
+  async function disconnect() {
+    closing = true;
+    if (reader) { try { await reader.cancel(); } catch (e) {} } else await closePort();
+  }
 
-        document.getElementById("status").innerText =
-            "❌ Erreur de connexion";
+  /* ---------- Demo mode ---------- */
+  var sim = { hr: 72, spo2: 98, temp: 36.6 };
+  function stepSim() {
+    sim.hr = Math.min(130, Math.max(48, sim.hr + (Math.random() - .5) * 6));
+    sim.spo2 = Math.min(100, Math.max(90, sim.spo2 + (Math.random() - .5) * 0.8));
+    sim.temp = Math.min(38.2, Math.max(35.8, sim.temp + (Math.random() - .5) * 0.08));
+    push({ t: Date.now(), hr: Math.round(sim.hr), spo2: Math.round(sim.spo2), temp: Math.round(sim.temp * 10) / 10 });
+  }
+  function startDemo() {
+    if (port) return;
+    demoTimer = setInterval(stepSim, 1000);
+    $('demoBtn').setAttribute('aria-pressed', 'true');
+    setStatus(true, 'Mode démo');
+  }
+  function stopDemo() {
+    if (!demoTimer) return;
+    clearInterval(demoTimer); demoTimer = null;
+    $('demoBtn').setAttribute('aria-pressed', 'false');
+    if (!port) resetConnectUI();
+  }
 
+  /* ---------- Controls ---------- */
+  $('connectBtn').addEventListener('click', function () { port ? disconnect() : connect(); });
+  $('demoBtn').addEventListener('click', function () { demoTimer ? stopDemo() : startDemo(); });
+  $('pauseBtn').addEventListener('click', function () {
+    paused = !paused; this.setAttribute('aria-pressed', paused); this.textContent = paused ? 'Reprendre' : 'Pause';
+  });
+  $('range').addEventListener('change', function () { windowMs = parseInt(this.value, 10); render(); });
+  $('resetBtn').addEventListener('click', function () { rows = []; $('lastUpdate').textContent = 'Aucune donnée reçue'; render(); });
+  $('themeBtn').addEventListener('click', function () {
+    var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('theme', next); } catch (e) {}
+    render();
+  });
+  $('csvBtn').addEventListener('click', function () {
+    if (!rows.length) return;
+    var csv = 'timestamp,heart_rate_bpm,spo2_percent,temperature_c\n' + rows.map(function (r) {
+      return [new Date(r.t).toISOString(), r.hr, r.spo2, r.temp].map(function (v) { return v == null ? '' : v; }).join(',');
+    }).join('\n');
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    a.download = 'esp32-biometric-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.csv';
+    a.click(); URL.revokeObjectURL(a.href);
+  });
 
-    }
-
-}
-
-
-// =====================================================
-// RECEPTION DES DONNEES
-// =====================================================
-
-function handleData(event) {
-
-
-    const value =
-        event.target.value;
-
-
-    // Conversion des données BLE en texte
-
-    const decoder =
-        new TextDecoder("utf-8");
-
-
-    const text =
-        decoder.decode(value);
-
-
-    console.log(
-        "Données reçues :",
-        text
-    );
-
-
-    // Exemple reçu :
-    //
-    // 75.3,98.0,36.42
-    //
-
-
-    const values =
-        text.split(",");
-
-
-    // On vérifie qu'on a bien 3 valeurs
-
-    if(values.length !== 3) {
-
-        console.warn(
-            "Données incorrectes :",
-            text
-        );
-
-        return;
-
-    }
-
-
-    // =================================================
-    // CONVERSION
-    // =================================================
-
-    const bpm =
-        parseFloat(values[0]);
-
-
-    const spo2 =
-        parseFloat(values[1]);
-
-
-    const temperature =
-        parseFloat(values[2]);
-
-
-    // Vérification
-
-    if (
-        isNaN(bpm) ||
-        isNaN(spo2) ||
-        isNaN(temperature)
-    ) {
-
-        console.warn(
-            "Valeurs invalides :",
-            text
-        );
-
-        return;
-
-    }
-
-
-    // =================================================
-    // AFFICHAGE BPM
-    // =================================================
-
-    document.getElementById(
-        "heartRate"
-    ).innerText =
-        bpm.toFixed(1);
-
-
-    // =================================================
-    // AFFICHAGE SPO2
-    // =================================================
-
-    document.getElementById(
-        "spo2"
-    ).innerText =
-        spo2.toFixed(1);
-
-
-    // =================================================
-    // AFFICHAGE TEMPERATURE
-    // =================================================
-
-    document.getElementById(
-        "temperature"
-    ).innerText =
-        temperature.toFixed(2);
-
-}
-
-
-// =====================================================
-// DECONNEXION
-// =====================================================
-
-function onDisconnected() {
-
-    console.log(
-        "ESP32 déconnecté"
-    );
-
-
-    document.getElementById("status").innerText =
-        "🔴 ESP32 déconnecté";
-
-}
-
+  if ('serial' in navigator) {
+    navigator.serial.addEventListener('disconnect', function () { closing = true; if (reader) reader.cancel().catch(function () {}); });
+  }
+  window.addEventListener('resize', render);
+  setInterval(function () { if (windowMs && rows.length && !paused) render(); }, 1000); // keep the time axis moving
+  render();
+})();
 </script>
-
-
 </body>
-
 </html>
