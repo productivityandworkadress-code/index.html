@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+
+<meta charset="UTF-8">
+
+<meta name="viewport"
+content="width=device-width, initial-scale=1.0">
+
+<title>ESP32 Biometric</title>
+
+
+<style>
+
+body {
+
+    font-family: Arial, sans-serif;
+
+    background: #f2f2f2;
+
+    text-align: center;
+
+    padding: 30px;
+}
+
+
+h1 {
+
+    margin-bottom: 30px;
+
+}
+
+
+button {
+
+    padding: 15px 30px;
+
+    font-size: 18px;
+
+    border: none;
+
+    border-radius: 10px;
+
+    cursor: pointer;
+
+}
+
+
+button:hover {
+
+    opacity: 0.8;
+
+}
+
+
+#status {
+
+    margin: 20px;
+
+    font-weight: bold;
+
+}
+
+
+.cards {
+
+    display: flex;
+
+    justify-content: center;
+
+    gap: 20px;
+
+    flex-wrap: wrap;
+
+}
+
+
+.card {
+
+    background: white;
+
+    width: 180px;
+
+    padding: 30px;
+
+    border-radius: 15px;
+
+    box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+
+}
+
+
+.value {
+
+    font-size: 40px;
+
+    font-weight: bold;
+
+}
+
+
+.unit {
+
+    color: gray;
+
+}
+
+</style>
+
+</head>
+
+
+<body>
+
+
+<h1>
+ESP32 Biometric Monitor
+</h1>
+
+
+<div id="status">
+
+🔴 Déconnecté
+
+</div>
+
+
+<button onclick="connectBLE()">
+
+Connecter l'ESP32
+
+</button>
+
+
+<br><br>
+
+
+<div class="cards">
+
+
+<div class="card">
+
+<h2>❤️</h2>
+
+<h3>Heart Rate</h3>
+
+<div
+id="heartRate"
+class="value">
+
+--
+
+</div>
+
+<div class="unit">
+
+BPM
+
+</div>
+
+</div>
+
+
+<div class="card">
+
+<h2>🫁</h2>
+
+<h3>SpO₂</h3>
+
+<div
+id="spo2"
+class="value">
+
+--
+
+</div>
+
+<div class="unit">
+
+%
+
+</div>
+
+</div>
+
+
+<div class="card">
+
+<h2>🌡️</h2>
+
+<h3>Temperature</h3>
+
+<div
+id="temperature"
+class="value">
+
+--
+
+</div>
+
+<div class="unit">
+
+°C
+
+</div>
+
+</div>
+
+
+</div>
+
+
+<script>
+
+
+// =====================================================
+// UUID BLE
+// =====================================================
+
+const SERVICE_UUID =
+"12345678-1234-1234-1234-123456789abc";
+
+
+const CHARACTERISTIC_UUID =
+"12345678-1234-1234-1234-123456789abd";
+
+
+let device = null;
+
+let characteristic = null;
+
+
+// =====================================================
+// CONNEXION BLE
+// =====================================================
+
+async function connectBLE() {
+
+    try {
+
+        document.getElementById("status").innerText =
+            "🔎 Recherche de l'ESP32...";
+
+
+        // Recherche de l'ESP32
+
+        device =
+            await navigator.bluetooth.requestDevice({
+
+                filters: [
+                    {
+                        name: "ESP32-BIOMETRIC"
+                    }
+                ],
+
+                optionalServices: [
+                    SERVICE_UUID
+                ]
+
+            });
+
+
+        // Gestion de la déconnexion
+
+        device.addEventListener(
+            "gattserverdisconnected",
+            onDisconnected
+        );
+
+
+        document.getElementById("status").innerText =
+            "🔵 Connexion à l'ESP32...";
+
+
+        // Connexion GATT
+
+        const server =
+            await device.gatt.connect();
+
+
+        console.log("GATT connecté");
+
+
+        // Recherche du service
+
+        const service =
+            await server.getPrimaryService(
+                SERVICE_UUID
+            );
+
+
+        console.log("Service trouvé");
+
+
+        // Recherche de la caractéristique
+
+        characteristic =
+            await service.getCharacteristic(
+                CHARACTERISTIC_UUID
+            );
+
+
+        console.log("Characteristic trouvée");
+
+
+        // Activation des notifications
+
+        await characteristic.startNotifications();
+
+
+        characteristic.addEventListener(
+
+            "characteristicvaluechanged",
+
+            handleData
+
+        );
+
+
+        document.getElementById("status").innerText =
+            "🟢 ESP32 connecté";
+
+
+        console.log(
+            "Notifications BLE activées"
+        );
+
+
+    }
+
+
+    catch(error) {
+
+        console.error(
+            "Erreur BLE :",
+            error
+        );
+
+
+        document.getElementById("status").innerText =
+            "❌ Erreur de connexion";
+
+
+    }
+
+}
+
+
+// =====================================================
+// RECEPTION DES DONNEES
+// =====================================================
+
+function handleData(event) {
+
+
+    const value =
+        event.target.value;
+
+
+    // Conversion des données BLE en texte
+
+    const decoder =
+        new TextDecoder("utf-8");
+
+
+    const text =
+        decoder.decode(value);
+
+
+    console.log(
+        "Données reçues :",
+        text
+    );
+
+
+    // Exemple reçu :
+    //
+    // 75.3,98.0,36.42
+    //
+
+
+    const values =
+        text.split(",");
+
+
+    // On vérifie qu'on a bien 3 valeurs
+
+    if(values.length !== 3) {
+
+        console.warn(
+            "Données incorrectes :",
+            text
+        );
+
+        return;
+
+    }
+
+
+    // =================================================
+    // CONVERSION
+    // =================================================
+
+    const bpm =
+        parseFloat(values[0]);
+
+
+    const spo2 =
+        parseFloat(values[1]);
+
+
+    const temperature =
+        parseFloat(values[2]);
+
+
+    // Vérification
+
+    if (
+        isNaN(bpm) ||
+        isNaN(spo2) ||
+        isNaN(temperature)
+    ) {
+
+        console.warn(
+            "Valeurs invalides :",
+            text
+        );
+
+        return;
+
+    }
+
+
+    // =================================================
+    // AFFICHAGE BPM
+    // =================================================
+
+    document.getElementById(
+        "heartRate"
+    ).innerText =
+        bpm.toFixed(1);
+
+
+    // =================================================
+    // AFFICHAGE SPO2
+    // =================================================
+
+    document.getElementById(
+        "spo2"
+    ).innerText =
+        spo2.toFixed(1);
+
+
+    // =================================================
+    // AFFICHAGE TEMPERATURE
+    // =================================================
+
+    document.getElementById(
+        "temperature"
+    ).innerText =
+        temperature.toFixed(2);
+
+}
+
+
+// =====================================================
+// DECONNEXION
+// =====================================================
+
+function onDisconnected() {
+
+    console.log(
+        "ESP32 déconnecté"
+    );
+
+
+    document.getElementById("status").innerText =
+        "🔴 ESP32 déconnecté";
+
+}
+
+</script>
+
+
+</body>
+
+</html>
